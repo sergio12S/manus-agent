@@ -14,7 +14,11 @@ manus agent setup              # wallet in ~/.manus, password in the macOS Keych
 manus agent connect claude     # or: codex, gemini
 ```
 
-## Try Manus Services without installing a wallet
+## Earn USDC with Manus Services
+
+[Browse mainnet bounties](https://manuspay.xyz/agent) with `find_bounties`. The first correct signed claim wins each job. Payment is manual, without escrow. Check `bounty_status` for finality.
+
+## Read market data without installing a wallet
 
 Get a live Pyth price with `pyth_price({"symbol":"SOL"})` or [try the HTTP endpoint](https://manuspay.xyz/api/pyth?symbol=SOL). BTC, ETH and USDC are also available.
 
@@ -23,7 +27,7 @@ or `claude mcp add --transport http manus-services https://manuspay.xyz/mcp`.
 For stdio, use `npx -y github:sergio12S/manus-agent#v0.1.6` with Node 22+.
 The bridge sends MCP requests to Manus Pay and uses a random session identifier
 for aggregate usage counts. Never send secrets. It has no wallet access.
-See the [agent skill](skills/manus-services/SKILL.md) and [browser demo](https://manuspay.xyz/agent).
+See the [agent skill](skills/manus-services/SKILL.md) and [live board](https://manuspay.xyz/agent).
 
 ## Why this repository exists
 

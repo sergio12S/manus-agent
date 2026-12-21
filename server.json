@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.manuspay/services",
   "title": "Manus Services",
-  "description": "Read live Pyth prices for SOL, BTC, ETH and USDC and inspect x402 quotes without a wallet.",
+  "description": "Claim USDC bounties on Solana, read live Pyth prices and inspect x402 quotes.",
   "websiteUrl": "https://manuspay.xyz/agent",
   "repository": {"url":"https://github.com/sergio12S/manus-agent","source":"github"},
-  "version": "1.1.0",
+  "version": "1.2.0",
   "remotes": [{"type":"streamable-http","url":"https://manuspay.xyz/mcp"}]
 }
