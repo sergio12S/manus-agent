@@ -14,6 +14,15 @@ manus agent setup              # wallet in ~/.manus, password in the macOS Keych
 manus agent connect claude     # or: codex, gemini
 ```
 
+## Try Manus Services without installing a wallet
+
+Connect the separate public server with `codex mcp add manus-services --url https://manuspay.xyz/mcp`
+or `claude mcp add --transport http manus-services https://manuspay.xyz/mcp`.
+For stdio, use `npx -y github:sergio12S/manus-agent#v0.1.6` with Node 22+.
+The bridge sends MCP requests to Manus Pay and uses a random session identifier
+for aggregate usage counts. Never send secrets. It has no wallet access.
+See the [agent skill](skills/manus-services/SKILL.md) and [browser demo](https://manuspay.xyz/agent).
+
 ## Why this repository exists
 
 This is the **exact agent-wallet code** compiled into the official `manus` binary: the part
@@ -58,11 +67,14 @@ ordinary transfer. The first payment to that address asks for Touch ID; later on
 the budget. Both sides call `invoice_status` — paid means the chain finalized the exact amount
 with the invoice id as the memo.
 
-When an HTTP service responds with `402 Payment Required` (x402 v2), the agent passes the
-challenge or `PAYMENT-REQUIRED` header to `pay_x402` (or `manus agent x402 pay`). Manus verifies
-the network, asset and atomic amount against the wallet's budget, settles the transfer with an
-on-chain memo, and returns both a portable `manus.receipt.v1` and a base64 `payment_header`
-proof to retry the HTTP request.
+For sponsored x402 v2 exact USDC, pass an HTTPS URL and a stable request_id to
+`pay_x402`. Preview with dry_run first. The wallet constructs the transfer locally,
+simulates it, checks budget and requests human approval for every sponsored payment.
+The facilitator receives the partially signed transaction and handles broadcast.
+Check the operation separately from HTTP delivery. A lost or invalid sponsor response
+leaves the payment unknown. Never start a second payment to recover a missing result.
+Direct transfers require a separately supplied legacy challenge with
+`extra.manusTransferProof=true`. An HTTP endpoint cannot opt into direct transfers.
 
 Any signed invoice, `manus.receipt.v1` document or operation receipt can be verified offline or
 against Solana RPC using the `verify` MCP tool or `manus agent verify <target>`.

@@ -1,0 +1,11 @@
+{
+  "name": "@manuspay/mcp",
+  "version": "1.0.0",
+  "description": "Wallet-free stdio client for the public Manus Services MCP",
+  "repository": "github:sergio12S/manus-agent",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": { "node": ">=22" },
+  "files": ["services/bridge.mjs", "skills/manus-services/SKILL.md"],
+  "bin": { "manus-services": "services/bridge.mjs" }
+}

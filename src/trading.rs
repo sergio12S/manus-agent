@@ -133,7 +133,9 @@ pub fn parse_mint_safety(
     data: &[u8],
 ) -> anyhow::Result<TokenSafety> {
     if *owner != spl_token::id() && *owner != spl_token_2022::id() {
-        return Err(anyhow::anyhow!("{mint} is not owned by an SPL token program"));
+        return Err(anyhow::anyhow!(
+            "{mint} is not owned by an SPL token program"
+        ));
     }
     let state = StateWithExtensions::<spl_token_2022::state::Mint>::unpack(data)
         .map_err(|e| anyhow::anyhow!("failed to unpack mint {mint}: {e}"))?;
@@ -210,9 +212,8 @@ pub fn parse_mint_safety(
     }
     if let Some(freeze) = &freeze_authority {
         if !is_canonical {
-            let msg = format!(
-                "token {symbol} ({mint_str}) has an active freeze_authority ({freeze})"
-            );
+            let msg =
+                format!("token {symbol} ({mint_str}) has an active freeze_authority ({freeze})");
             warnings.push(msg.clone());
             approval_reasons.push(msg);
             high_risk = true;
@@ -314,13 +315,13 @@ pub fn compute_positions(
 
         // If input is a non-SOL token, reduce its cost basis and book realized PnL in SOL terms.
         if trade.input_mint != SOL_MINT && trade.input_amount > 0 {
-            let entry = map
-                .entry(trade.input_mint.clone())
-                .or_insert_with(|| PositionAccumulator {
-                    symbol: trade.input_symbol.clone(),
-                    decimals: trade.input_decimals,
-                    ..Default::default()
-                });
+            let entry =
+                map.entry(trade.input_mint.clone())
+                    .or_insert_with(|| PositionAccumulator {
+                        symbol: trade.input_symbol.clone(),
+                        decimals: trade.input_decimals,
+                        ..Default::default()
+                    });
             entry.trade_count += 1;
             let sold = (trade.input_amount as u128).min(entry.units_acquired);
             if sold > 0 && entry.units_acquired > 0 {
@@ -333,13 +334,13 @@ pub fn compute_positions(
 
         // If output is a non-SOL token, add to its cost basis.
         if trade.output_mint != SOL_MINT && trade.output_amount > 0 {
-            let entry = map
-                .entry(trade.output_mint.clone())
-                .or_insert_with(|| PositionAccumulator {
-                    symbol: trade.output_symbol.clone(),
-                    decimals: trade.output_decimals,
-                    ..Default::default()
-                });
+            let entry =
+                map.entry(trade.output_mint.clone())
+                    .or_insert_with(|| PositionAccumulator {
+                        symbol: trade.output_symbol.clone(),
+                        decimals: trade.output_decimals,
+                        ..Default::default()
+                    });
             entry.symbol = trade.output_symbol.clone();
             entry.decimals = trade.output_decimals;
             entry.units_acquired = entry
@@ -373,10 +374,11 @@ pub fn compute_positions(
     let mut total_unrealized_lamports: i128 = 0;
 
     for (mint, acc) in map {
-        let (onchain_units, decimals, symbol) = balance_lookup
-            .get(&mint)
-            .cloned()
-            .unwrap_or((0, acc.decimals, acc.symbol.clone()));
+        let (onchain_units, decimals, symbol) =
+            balance_lookup
+                .get(&mint)
+                .cloned()
+                .unwrap_or((0, acc.decimals, acc.symbol.clone()));
 
         if onchain_units == 0 && acc.trade_count == 0 {
             continue;
@@ -867,12 +869,10 @@ mod tests {
             evaluate_trigger_condition(Some(195.0), Some(178.0), Some(200), Some(190.0), 186.0);
         assert!(trailing.unwrap().contains("trailing_stop triggered"));
 
-        let (_peak, tp) =
-            evaluate_trigger_condition(Some(195.0), Some(178.0), None, None, 195.5);
+        let (_peak, tp) = evaluate_trigger_condition(Some(195.0), Some(178.0), None, None, 195.5);
         assert!(tp.unwrap().contains("take_profit triggered"));
 
-        let (_peak, sl) =
-            evaluate_trigger_condition(Some(195.0), Some(178.0), None, None, 177.2);
+        let (_peak, sl) = evaluate_trigger_condition(Some(195.0), Some(178.0), None, None, 177.2);
         assert!(sl.unwrap().contains("stop_loss triggered"));
     }
 

@@ -2,6 +2,8 @@
 //! request → build and sign → inspect → simulate → budget decision →
 //! (human approval) → durable pre-send record → submit → confirmation → receipt.
 
+mod sponsored;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -1326,6 +1328,10 @@ impl AgentWallet {
         request_id: Option<String>,
         dry_run: bool,
     ) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            http.is_none() || (challenge.is_none() && payment_required_header.is_none()),
+            "use either a URL or a challenge"
+        );
         let parsed = match (challenge, payment_required_header, http.as_ref()) {
             (None, None, Some(call)) => match crate::x402::probe_url(call).await? {
                 crate::x402::ProbeOutcome::NoPaymentNeeded(response) => {
@@ -1339,15 +1345,14 @@ impl AgentWallet {
             _ => crate::x402::decode_challenge(challenge, payment_required_header)?,
         };
         let resolved = crate::x402::resolve_challenge(&parsed, &self.cluster)?;
-        if let Some(call) = http.as_ref() {
-            let requested_host = crate::x402::parse_http_host(&call.url)?;
-            if requested_host != resolved.domain {
-                return Err(anyhow::anyhow!(
-                    "x402 challenge resource host '{}' does not match requested URL host '{requested_host}'",
-                    resolved.domain
-                ));
-            }
+        let extra = resolved.accepted.extra.as_ref();
+        if extra.is_some_and(|v| v.get("feePayer").is_some()) {
+            return self
+                .sponsored_payment(&resolved, http.as_ref(), request_id, dry_run)
+                .await;
         }
+        anyhow::ensure!(http.is_none() && extra.is_some_and(|v| v["manusTransferProof"] == true),
+            "missing x402 facilitator feePayer; refusing direct transfer without explicit manusTransferProof");
         if resolved.payee == self.address() {
             return Err(anyhow::anyhow!(
                 "refusing to pay x402 challenge to the wallet itself"
@@ -1378,24 +1383,18 @@ impl AgentWallet {
         );
         let op = &payment["operation"];
         let payment_header = match (op["signature"].as_str(), op["status"].as_str()) {
-            (
-                Some(sig),
-                Some("submitted" | "processed" | "confirmed" | "finalized"),
-            ) => Some(crate::x402::encode_payment_header(
-                &resolved,
-                &self.address(),
-                sig,
-                op["slot"].as_i64(),
-                receipt["receipt_id"].as_str().unwrap_or_default(),
-            )),
-            _ => None,
-        };
-        let http_response = match (dry_run, http.as_ref(), payment_header.as_deref()) {
-            (false, Some(call), Some(header)) => {
-                Some(crate::x402::retry_with_payment_header(call, header).await?)
+            (Some(sig), Some("submitted" | "processed" | "confirmed" | "finalized")) => {
+                Some(crate::x402::encode_payment_header(
+                    &resolved,
+                    &self.address(),
+                    sig,
+                    op["slot"].as_i64(),
+                    receipt["receipt_id"].as_str().unwrap_or_default(),
+                ))
             }
             _ => None,
         };
+        let http_response = Value::Null;
         let trusted = self.payee_is_trusted(&resolved.payee.to_string()).await?;
         Ok(json!({
             "x402": {
@@ -1609,8 +1608,7 @@ impl AgentWallet {
         {
             let trades = self.store.committed_trades().await?;
             let realized_24h = crate::trading::realized_pnl_last_24h_lamports(&trades);
-            if realized_24h < 0
-                && (realized_24h.unsigned_abs() as u64) >= budget.max_daily_loss_sol
+            if realized_24h < 0 && (realized_24h.unsigned_abs() as u64) >= budget.max_daily_loss_sol
             {
                 extra_reasons.push(format!(
                     "daily loss circuit breaker active (realized 24h PnL -{} SOL exceeds max_daily_loss_sol {} SOL)",
@@ -1821,7 +1819,10 @@ impl AgentWallet {
             return Ok(res);
         }
 
-        let op_id = res["operation"]["id"].as_str().unwrap_or_default().to_string();
+        let op_id = res["operation"]["id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
         let op_status = res["operation"]["status"].as_str().unwrap_or_default();
         if matches!(
             op_status,

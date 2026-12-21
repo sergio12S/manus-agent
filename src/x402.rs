@@ -136,8 +136,9 @@ pub fn resolve_challenge(
             )
         })?;
 
-    let payee = Pubkey::from_str(candidate.pay_to.trim())
-        .map_err(|_| anyhow::anyhow!("x402 payTo '{}' is not a Solana address", candidate.pay_to))?;
+    let payee = Pubkey::from_str(candidate.pay_to.trim()).map_err(|_| {
+        anyhow::anyhow!("x402 payTo '{}' is not a Solana address", candidate.pay_to)
+    })?;
     let amount_atomic = candidate
         .amount
         .trim()
@@ -199,10 +200,7 @@ pub fn network_matches_cluster(network: &str, cluster: &str) -> bool {
         "devnet" => matches!(net, SOLANA_DEVNET_CAIP2 | "solana:devnet" | "devnet"),
         "localnet" => matches!(
             net,
-            SOLANA_LOCALNET_CAIP2
-                | "localnet"
-                | SOLANA_DEVNET_CAIP2
-                | "solana:devnet"
+            SOLANA_LOCALNET_CAIP2 | "localnet" | SOLANA_DEVNET_CAIP2 | "solana:devnet"
         ),
         _ => false,
     }
@@ -237,7 +235,11 @@ fn extract_payment_id(extensions: Option<&Value>) -> Option<String> {
     ext.get("payment-identifier")
         .and_then(|v| {
             v.as_str()
-                .or_else(|| v.get("info").and_then(|info| info.get("id")).and_then(Value::as_str))
+                .or_else(|| {
+                    v.get("info")
+                        .and_then(|info| info.get("id"))
+                        .and_then(Value::as_str)
+                })
                 .or_else(|| v.get("id").and_then(Value::as_str))
         })
         .map(str::trim)
@@ -430,7 +432,7 @@ pub async fn probe_url(http: &HttpCall) -> anyhow::Result<ProbeOutcome> {
     Ok(ProbeOutcome::PaymentRequired(challenge))
 }
 
-/// Retry `http.url` with the signed `PAYMENT-SIGNATURE` and `X-PAYMENT` headers attached.
+/// Retry `http.url` with the v2 `PAYMENT-SIGNATURE` header.
 pub async fn retry_with_payment_header(
     http: &HttpCall,
     payment_header: &str,
@@ -460,6 +462,7 @@ fn build_http_request(
     payment_header: Option<&str>,
 ) -> anyhow::Result<reqwest::RequestBuilder> {
     let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
     let method_str = http
@@ -472,15 +475,24 @@ fn build_http_request(
     let mut builder = client.request(method, http.url.trim());
     if let Some(Value::Object(map)) = &http.headers {
         for (k, v) in map {
+            anyhow::ensure!(
+                !matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "payment-signature"
+                        | "x-payment"
+                        | "host"
+                        | "content-length"
+                        | "transfer-encoding"
+                ),
+                "reserved x402 HTTP header"
+            );
             if let Some(val) = v.as_str() {
                 builder = builder.header(k.as_str(), val);
             }
         }
     }
     if let Some(proof) = payment_header {
-        builder = builder
-            .header("PAYMENT-SIGNATURE", proof)
-            .header("X-PAYMENT", proof);
+        builder = builder.header("PAYMENT-SIGNATURE", proof);
     }
     if let Some(body) = &http.body {
         match body {
@@ -526,7 +538,11 @@ mod tests {
     #[test]
     fn decodes_json_and_base64_challenges() {
         let payee = Pubkey::new_unique();
-        let raw = sample_challenge(&payee, SOLANA_DEVNET_CAIP2, "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
+        let raw = sample_challenge(
+            &payee,
+            SOLANA_DEVNET_CAIP2,
+            "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        );
         let parsed = decode_challenge(Some(&raw), None).unwrap();
         assert_eq!(parsed.x402_version, 2);
 
@@ -621,7 +637,9 @@ mod tests {
         assert_eq!(resolved.payee, payee);
         assert_eq!(resolved.amount_atomic, 100_000);
 
-        let retried = retry_with_payment_header(&call, "dGVzdC1wcm9vZg==").await.unwrap();
+        let retried = retry_with_payment_header(&call, "dGVzdC1wcm9vZg==")
+            .await
+            .unwrap();
         assert_eq!(retried["status"], 200);
         assert_eq!(retried["ok"], true);
         assert_eq!(retried["payment_response_header"], "settled");

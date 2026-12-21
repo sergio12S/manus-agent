@@ -659,8 +659,11 @@ async fn x402_payment_and_receipt_verification_through_mcp_tools() {
         per_op: 500_000_000,
         daily: 1_000_000_000,
     };
-    let (payer, payer_db) =
-        wallet_with_approver(budget, Arc::new(SlowApprover(std::time::Duration::from_millis(10)))).await;
+    let (payer, payer_db) = wallet_with_approver(
+        budget,
+        Arc::new(SlowApprover(std::time::Duration::from_millis(10))),
+    )
+    .await;
     let merchant = Keypair::new().pubkey();
 
     let challenge = serde_json::json!({
@@ -675,7 +678,7 @@ async fn x402_payment_and_receipt_verification_through_mcp_tools() {
             "amount": "100000000",
             "asset": "SOL",
             "payTo": merchant.to_string(),
-            "maxTimeoutSeconds": 120
+            "extra": {"manusTransferProof": true}, "maxTimeoutSeconds": 120
         }],
         "extensions": {
             "payment-identifier": { "info": { "id": "x402_req_1" } }

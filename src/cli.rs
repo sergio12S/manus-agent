@@ -167,6 +167,16 @@ pub enum TriggerAction {
 
 #[derive(Subcommand)]
 pub enum X402Action {
+    /// Pay a fixed HTTPS GET only if its live sponsored terms match the catalog.
+    Exact {
+        url: String,
+        #[arg(long)]
+        terms: String,
+        #[arg(long)]
+        request_id: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Pay an x402 v2 challenge (JSON, base64 PAYMENT-REQUIRED header, or @path)
     Pay {
         challenge: String,
@@ -430,6 +440,33 @@ pub async fn run(name: &str, action: &AgentAction) -> anyhow::Result<()> {
 async fn x402_command(name: &str, action: &X402Action) -> anyhow::Result<()> {
     let wallet = agent_wallet::open(name).await?;
     match action {
+        X402Action::Exact {
+            url,
+            terms,
+            request_id,
+            dry_run,
+        } => {
+            let call = crate::x402::HttpCall {
+                url: url.clone(),
+                ..Default::default()
+            };
+            let crate::x402::ProbeOutcome::PaymentRequired(parsed) =
+                crate::x402::probe_url(&call).await?
+            else {
+                anyhow::bail!("expected HTTP 402")
+            };
+            let resolved = crate::x402::resolve_challenge(&parsed, &wallet.cluster)?;
+            let expected: serde_json::Value = serde_json::from_str(terms)?;
+            anyhow::ensure!(
+                serde_json::to_value(&resolved.accepted)? == expected,
+                "catalog terms changed"
+            );
+            print(
+                wallet
+                    .sponsored_payment(&resolved, Some(&call), Some(request_id.clone()), *dry_run)
+                    .await?,
+            )
+        }
         X402Action::Pay {
             challenge,
             request_id,

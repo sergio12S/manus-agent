@@ -20,9 +20,9 @@ Transfers are free; swap, stake and unstake include a 0.1% Manus fee that dry_ru
 To bill another agent, create_invoice and give them the returned object. To pay a bill, pay_invoice. \
 The first payment to a new agent asks the human and then trusts that address inside the budget. \
 invoice_status reads the chain. Invoice payments are ordinary transfers and carry no Manus fee. \
-For HTTP 402 (x402 v2) paid endpoints, call pay_x402 with the target 'url' (plus optional method/headers/body) \
-to fetch, pay inside your budget, and automatically retry the request, or pass an existing 'challenge' or \
-'payment_required_header'. Use verify to validate any signed invoice, manus.receipt.v1, or operation receipt on-chain. \
+For sponsored x402 exact USDC use pay_x402 with HTTPS url and stable request_id. Preview first. \
+The human approves each sponsored transaction. Check operation status separately from delivery. \
+Use verify to validate any signed invoice, manus.receipt.v1, or operation receipt on-chain. \
 For crypto trading: call market_signals (AIPricePatterns regime, Kelly fraction, historical pattern analogs, and wallet_execution_plan), \
 quote (live Jupiter quote, price impact, mint/freeze authority and Token-2022 safety inspection, and budget decision), \
 and portfolio (holdings, average entry price, and realized/unrealized PnL in SOL) before executing swap. \
@@ -528,7 +528,7 @@ fn tools() -> Value {
         },
         {
             "name": "pay_x402",
-            "description": "Call or pay an HTTP 402 (x402 v2) endpoint on your own inside your budget. Pass 'url' (and optional 'method', 'headers', 'body') so Manus fetches the resource, settles the 402 challenge, and retries automatically with PAYMENT-SIGNATURE / X-PAYMENT, or pass an already received 'challenge' / 'payment_required_header'. Returns a portable manus.receipt.v1, payment_header, and http_response.",
+            "description": "Pay exact SVM USDC using HTTPS url and stable request_id. Simulates and requires human approval before the facilitator submits. Check operation status and http_response separately. Never repeat an unknown payment. Legacy direct transfers require extra.manusTransferProof=true.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -684,7 +684,9 @@ mod tests {
                 tool["name"]
             );
             assert!(
-                ann.get("destructiveHint").and_then(|v| v.as_bool()).is_some(),
+                ann.get("destructiveHint")
+                    .and_then(|v| v.as_bool())
+                    .is_some(),
                 "missing destructiveHint on {}",
                 tool["name"]
             );
@@ -711,7 +713,14 @@ mod tests {
             assert_eq!(ann["destructiveHint"], false, "{ro}");
             assert_eq!(ann["idempotentHint"], true, "{ro}");
         }
-        for fm in ["send", "swap", "stake", "unstake", "pay_invoice", "pay_x402"] {
+        for fm in [
+            "send",
+            "swap",
+            "stake",
+            "unstake",
+            "pay_invoice",
+            "pay_x402",
+        ] {
             let ann = &by_name(fm)["annotations"];
             assert_eq!(ann["readOnlyHint"], false, "{fm}");
             assert_eq!(ann["destructiveHint"], true, "{fm}");

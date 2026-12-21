@@ -362,6 +362,17 @@ pub async fn simulate(
     wallet: &Pubkey,
     watched_assets: &[&Asset],
 ) -> anyhow::Result<SimulatedEffects> {
+    simulate_effects(rpc, tx, wallet, watched_assets, true).await
+}
+
+// A sponsored transaction is simulated before either party signs it.
+pub(crate) async fn simulate_effects(
+    rpc: &RpcClient,
+    tx: &VersionedTransaction,
+    wallet: &Pubkey,
+    watched_assets: &[&Asset],
+    sig_verify: bool,
+) -> anyhow::Result<SimulatedEffects> {
     let mut watched: Vec<(String, Pubkey)> = Vec::new();
     for asset in watched_assets {
         if let (Some(mint), Some(program)) = (asset.mint, asset.token_program) {
@@ -379,7 +390,7 @@ pub async fn simulate(
         .await?
         .value;
     let config = RpcSimulateTransactionConfig {
-        sig_verify: true,
+        sig_verify,
         replace_recent_blockhash: false,
         commitment: Some(CommitmentConfig::confirmed()),
         accounts: Some(RpcSimulateTransactionAccountsConfig {

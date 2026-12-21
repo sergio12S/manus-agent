@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 — 2026-12-21
+
+- Experimental sponsored exact SVM USDC payments require simulation and human approval.
+  HTTP challenges cannot fall back to direct transfers. Live settlement remains unverified.
+- Added a wallet-free stdio bridge and a skill for the separate Manus Services MCP.
+
 ## 0.1.3 — 2026-10-03
 
 - Spending decisions and reservations now share an OS lock across MCP processes using the same

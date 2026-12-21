@@ -334,37 +334,36 @@ async fn verify_operation(
 
     if let Some(recipient_str) = exposure["recipient"].as_str() {
         let recipient = Pubkey::from_str(recipient_str)?;
-        let (amount_atomic, mint, token_program) = if let Some(token_out) =
-            exposure.get("token_out").filter(|v| v.is_object())
-        {
-            let mint_str = token_out["mint"]
-                .as_str()
-                .ok_or_else(|| anyhow::anyhow!("exposure.token_out is missing 'mint'"))?;
-            let units = token_out["base_units"]
-                .as_u64()
-                .or_else(|| token_out.get("1").and_then(Value::as_u64))
-                .ok_or_else(|| anyhow::anyhow!("exposure.token_out is missing 'base_units'"))?;
-            let asset = tx::resolve_asset(rpc, mint_str, cluster).await?;
-            (units, asset.mint, asset.token_program)
-        } else if let Some(token_tuple) = exposure.get("token_out").and_then(Value::as_array) {
-            let mint_str = token_tuple
-                .first()
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("invalid token_out tuple"))?;
-            let units = token_tuple
-                .get(1)
-                .and_then(Value::as_u64)
-                .ok_or_else(|| anyhow::anyhow!("invalid token_out amount"))?;
-            let asset = tx::resolve_asset(rpc, mint_str, cluster).await?;
-            (units, asset.mint, asset.token_program)
-        } else {
-            let sol_out = match &exposure["sol_out"] {
-                Value::String(s) => parse_units(s, 9)?,
-                Value::Number(n) => n.as_u64().unwrap_or(0),
-                _ => 0,
+        let (amount_atomic, mint, token_program) =
+            if let Some(token_out) = exposure.get("token_out").filter(|v| v.is_object()) {
+                let mint_str = token_out["mint"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("exposure.token_out is missing 'mint'"))?;
+                let units = token_out["base_units"]
+                    .as_u64()
+                    .or_else(|| token_out.get("1").and_then(Value::as_u64))
+                    .ok_or_else(|| anyhow::anyhow!("exposure.token_out is missing 'base_units'"))?;
+                let asset = tx::resolve_asset(rpc, mint_str, cluster).await?;
+                (units, asset.mint, asset.token_program)
+            } else if let Some(token_tuple) = exposure.get("token_out").and_then(Value::as_array) {
+                let mint_str = token_tuple
+                    .first()
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("invalid token_out tuple"))?;
+                let units = token_tuple
+                    .get(1)
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| anyhow::anyhow!("invalid token_out amount"))?;
+                let asset = tx::resolve_asset(rpc, mint_str, cluster).await?;
+                (units, asset.mint, asset.token_program)
+            } else {
+                let sol_out = match &exposure["sol_out"] {
+                    Value::String(s) => parse_units(s, 9)?,
+                    Value::Number(n) => n.as_u64().unwrap_or(0),
+                    _ => 0,
+                };
+                (sol_out, None, None)
             };
-            (sol_out, None, None)
-        };
 
         let onchain = verify_onchain_transfer(
             rpc,
@@ -453,7 +452,9 @@ async fn verify_onchain_transfer(
         return Err(anyhow::anyhow!("cannot decode transaction {signature}"));
     };
     let Some(meta) = fetched.transaction.meta.as_ref() else {
-        return Err(anyhow::anyhow!("missing transaction metadata for {signature}"));
+        return Err(anyhow::anyhow!(
+            "missing transaction metadata for {signature}"
+        ));
     };
     let succeeded = meta.err.is_none();
     let memo_ok = expected_memo.is_none_or(|memo| invoice::has_memo(&tx, memo));
@@ -642,8 +643,13 @@ mod tests {
             "version": "legacy"
         });
         let parsed_check: solana_transaction_status::EncodedConfirmedTransactionWithStatusMeta =
-            serde_json::from_value(rpc_tx_json.clone()).expect("valid EncodedConfirmedTransactionWithStatusMeta");
-        assert!(parsed_check.transaction.transaction.decode().is_some(), "decoded tx: {:?}", parsed_check.transaction.transaction);
+            serde_json::from_value(rpc_tx_json.clone())
+                .expect("valid EncodedConfirmedTransactionWithStatusMeta");
+        assert!(
+            parsed_check.transaction.transaction.decode().is_some(),
+            "decoded tx: {:?}",
+            parsed_check.transaction.transaction
+        );
 
         let rpc = RpcClient::new_mock_with_mocks(
             "http://mock.local".into(),
