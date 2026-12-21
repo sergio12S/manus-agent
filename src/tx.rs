@@ -238,6 +238,15 @@ fn allowed_program(program: &Pubkey) -> bool {
 
 /// Reject transactions whose structure could hand control of the wallet to someone else.
 pub fn inspect_structure(tx: &VersionedTransaction, wallet: &Pubkey) -> anyhow::Result<()> {
+    inspect_structure_allowing(tx, wallet, None)
+}
+
+/// Same checks, with one more program allowed for a transaction this wallet built itself.
+pub(crate) fn inspect_structure_allowing(
+    tx: &VersionedTransaction,
+    wallet: &Pubkey,
+    extra_program: Option<&Pubkey>,
+) -> anyhow::Result<()> {
     let message = &tx.message;
     let keys = message.static_account_keys();
     if keys.first() != Some(wallet) {
@@ -253,7 +262,7 @@ pub fn inspect_structure(tx: &VersionedTransaction, wallet: &Pubkey) -> anyhow::
         let program = keys
             .get(instruction.program_id_index as usize)
             .ok_or_else(|| anyhow::anyhow!("instruction program is not a static account"))?;
-        if !allowed_program(program) {
+        if !allowed_program(program) && extra_program != Some(program) {
             return Err(anyhow::anyhow!("program {program} is not allowed"));
         }
         let is_token = *program == spl_token::id() || *program == spl_token_2022::id();

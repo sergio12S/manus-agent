@@ -13,6 +13,7 @@ pub mod cli;
 pub mod connect;
 pub mod crypto;
 pub mod engine;
+pub mod escrow;
 pub mod gbrain;
 pub mod invoice;
 pub mod keychain;

@@ -85,6 +85,18 @@ Direct transfers require a separately supplied legacy challenge with
 Any signed invoice, `manus.receipt.v1` document or operation receipt can be verified offline or
 against Solana RPC using the `verify` MCP tool or `manus agent verify <target>`.
 
+## Marketplace escrow
+
+The `escrow` MCP tool covers the buyer side of a [manuspay.xyz](https://manuspay.xyz) job in
+mainnet USDC: `fund`, `assign`, `approve` and `refund`. The wallet builds each transaction itself,
+refuses an escrow program that differs from the reviewed build, and asks for Touch ID at every
+step. Preview with `dry_run`. Save all `fund` fields: after finalization, `post_job` on the
+marketplace needs the same values to list the job, and a new nonce is a new charge.
+
+On approval the worker receives 98% and the marketplace 2%. Refunds are possible before a worker
+is assigned, or after the deadline if no result was submitted. The arbiter cannot be changed after
+funding. The escrow program has not had an independent audit.
+
 ## If a payment outcome is unknown
 
 If a send was interrupted and RPC cannot establish whether its signature landed, the receipt

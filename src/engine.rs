@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use super::approval::{ApprovalOutcome, Approver};
 use super::budget::{decide, format_units, parse_units, Budget, Category, Decision, Exposure};
+use super::escrow::{self, EscrowAction, Moves};
 use super::gbrain::Gbrain;
 use super::invoice::{self, SignedInvoice};
 use super::store::{OperationRecord, Store};
@@ -36,6 +37,9 @@ const SEND_FEE_ALLOWANCE: u64 = 100_000;
 const TOKEN_SEND_SOL_ALLOWANCE: u64 = 3_000_000;
 /// Fees, priority fee and account rent a swap may consume on top of its input.
 const SWAP_SOL_ALLOWANCE: u64 = 5_000_000;
+/// Fee plus rent for the job receipt, the escrow vault or a missing token account.
+const ESCROW_SOL_ALLOWANCE: u64 = 7_000_000;
+const ESCROW_REASON: &str = "escrow always needs your approval";
 const MAX_PRICE_IMPACT_PCT: f64 = 2.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -83,6 +87,8 @@ pub enum Request {
         #[serde(default)]
         description: Option<String>,
     },
+    /// Buyer step of a marketplace escrow job. Always asks the human.
+    Escrow(EscrowAction),
 }
 
 fn sol() -> String {
@@ -98,6 +104,7 @@ impl Request {
             Request::Unstake { .. } => "unstake",
             Request::PayInvoice { .. } => "invoice",
             Request::PayX402 { .. } => "x402",
+            Request::Escrow(_) => "escrow",
         }
     }
 }
@@ -131,6 +138,10 @@ enum Shape {
         output: Asset,
         quote: Box<Quote>,
         input_value_lamports: u64,
+    },
+    Escrow {
+        moves: Moves,
+        counterparty: Option<Pubkey>,
     },
 }
 
@@ -731,6 +742,7 @@ impl AgentWallet {
                 self.prepare_conversion(JITO_SOL_MINT, "SOL", amount, None, budget, "Unstake")
                     .await
             }
+            Request::Escrow(action) => self.prepare_escrow(action).await,
         }
     }
 
@@ -862,6 +874,33 @@ impl AgentWallet {
                 input_value_lamports,
             },
             extra_reasons,
+            trust_after_approval: None,
+            tag: None,
+        })
+    }
+
+    async fn prepare_escrow(&self, action: &EscrowAction) -> anyhow::Result<Prepared> {
+        if self.cluster != "mainnet-beta" {
+            return Err(anyhow::anyhow!(
+                "marketplace escrow runs on mainnet-beta only"
+            ));
+        }
+        let wallet = self.address();
+        let job_id = action.job_id(&wallet)?;
+        let receipt = escrow::load(&self.rpc, &wallet, &job_id).await?;
+        let now = chrono::Utc::now().timestamp().max(0) as u64;
+        let plan = escrow::plan(action, &wallet, receipt.as_ref(), now)?;
+        let signed = tx::sign_instructions(&self.rpc, &self.signer, &plan.instructions).await?;
+        Ok(Prepared {
+            blockhash: *signed.message.recent_blockhash(),
+            tx: signed,
+            summary: plan.summary,
+            watched: vec![usdc_asset()],
+            shape: Shape::Escrow {
+                moves: plan.moves,
+                counterparty: plan.counterparty,
+            },
+            extra_reasons: vec![ESCROW_REASON.to_string()],
             trust_after_approval: None,
             tag: None,
         })
@@ -2102,7 +2141,12 @@ impl AgentWallet {
     /// Inspect and simulate a prepared transaction, then measure its exposure.
     async fn evaluate(&self, prepared: &Prepared) -> anyhow::Result<(SimulatedEffects, Exposure)> {
         let wallet = self.address();
-        tx::inspect_structure(&prepared.tx, &wallet)?;
+        // Only transactions built by `prepare_escrow` may call the escrow program.
+        let extra_program = match prepared.shape {
+            Shape::Escrow { .. } => Some(&escrow::PROGRAM),
+            _ => None,
+        };
+        tx::inspect_structure_allowing(&prepared.tx, &wallet, extra_program)?;
         let watched: Vec<&Asset> = prepared.watched.iter().collect();
         let effects = tx::simulate(&self.rpc, &prepared.tx, &wallet, &watched).await?;
         let exposure = measure(&prepared.shape, &effects, tx::max_network_fee(&prepared.tx))?;
@@ -2366,6 +2410,43 @@ fn measure(
                 recipient: None,
             })
         }
+        Shape::Escrow {
+            moves,
+            counterparty,
+        } => {
+            let mint = escrow::USDC.to_string();
+            let (sent, received) = effects.token_delta(&mint);
+            let (expected_out, minimum_back) = match moves {
+                Moves::Out(amount) => (*amount, 0),
+                Moves::Nothing => (0, 0),
+                Moves::Back(amount) => (0, *amount),
+            };
+            if sent != expected_out || received < minimum_back {
+                return Err(anyhow::anyhow!(
+                    "escrow simulation sent {sent} and returned {received} USDC units, expected {expected_out} and at least {minimum_back}"
+                ));
+            }
+            let fees = effects.sol_out();
+            if fees > ESCROW_SOL_ALLOWANCE {
+                return Err(anyhow::anyhow!("escrow would also spend {fees} lamports"));
+            }
+            Ok(Exposure {
+                category: Category::Send,
+                sol_out: 0,
+                fees,
+                token_out: (sent > 0).then_some((mint, sent)),
+                recipient: counterparty.map(|key| key.to_string()),
+            })
+        }
+    }
+}
+
+fn usdc_asset() -> Asset {
+    Asset {
+        symbol: "USDC".into(),
+        mint: Some(escrow::USDC),
+        decimals: 6,
+        token_program: Some(spl_token::id()),
     }
 }
 
@@ -2410,7 +2491,11 @@ fn approval_reason(summary: &str, reasons: &[String]) -> String {
         reasons.join("; ")
     );
     if text.len() > 240 {
-        text.truncate(237);
+        let mut end = 237;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
         text.push('…');
     }
     text
@@ -2634,6 +2719,40 @@ mod tests {
         assert_eq!(exposure.category, Category::Convert);
         let short = effects(1_000_000, 1_794_999, vec![(jito.as_str(), 1_000, 0)]);
         assert!(measure(&shape, &short, 5_000).is_err());
+    }
+
+    #[test]
+    fn escrow_effects_must_match_the_plan() {
+        let mint = escrow::USDC.to_string();
+        let shape = |moves| Shape::Escrow {
+            moves,
+            counterparty: None,
+        };
+        let run = |moves, before, after, sol: u64| {
+            let e = effects(
+                10_000_000,
+                10_000_000 - sol,
+                vec![(mint.as_str(), before, after)],
+            );
+            measure(&shape(moves), &e, 5_000)
+        };
+        let funded = run(Moves::Out(500_000), 630_470, 130_470, 4_000_000).unwrap();
+        assert_eq!(funded.token_out, Some((mint.clone(), 500_000)));
+        assert_eq!(funded.fees, 4_000_000);
+        assert!(run(Moves::Out(500_000), 630_470, 130_469, 5_000).is_err());
+        assert!(run(Moves::Out(500_000), 630_470, 130_470, 7_000_001).is_err());
+        assert!(run(Moves::Nothing, 10, 10, 5_000).is_ok());
+        assert!(run(Moves::Nothing, 10, 9, 5_000).is_err());
+        assert!(run(Moves::Back(500_000), 0, 500_000, 0).is_ok());
+        assert!(run(Moves::Back(500_000), 0, 499_999, 0).is_err());
+    }
+
+    #[test]
+    fn long_approval_text_keeps_whole_characters() {
+        for pad in 0..4 {
+            let summary = format!("{}{}", "x".repeat(pad), "·🙂".repeat(80));
+            assert!(approval_reason(&summary, &[ESCROW_REASON.into()]).len() <= 240);
+        }
     }
 
     #[test]

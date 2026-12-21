@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- New `escrow` tool for buyers on the manuspay.xyz marketplace: fund, assign, approve and refund a
+  USDC job. The wallet builds the instructions itself, refuses a program that is not the reviewed
+  build, and asks the human for every step, whatever the budget allows.
+- Long approval prompts with non-ASCII text no longer panic when shortened.
+
 ## 0.1.6 — 2026-12-21
 
 - Experimental sponsored exact SVM USDC payments require simulation and human approval.

@@ -1,0 +1,684 @@
+//! Buyer side of the Manus marketplace escrow.
+//!
+//! The wallet builds every instruction from the job terms or from the on-chain
+//! receipt. It never signs bytes supplied by the marketplace server, and it checks
+//! that the deployed program is the build this module was written against.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use solana_client::nonblocking::rpc_client::RpcClient;
+use solana_sdk::{
+    account::Account,
+    commitment_config::CommitmentConfig,
+    instruction::{AccountMeta, Instruction},
+    pubkey,
+    pubkey::Pubkey,
+};
+use spl_associated_token_account::{
+    get_associated_token_address, instruction::create_associated_token_account_idempotent,
+};
+use std::str::FromStr;
+
+use crate::budget::{format_units, parse_units};
+
+pub const PROGRAM: Pubkey = pubkey!("2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V");
+pub const TREASURY: Pubkey = pubkey!("8vLghUcHrLQQqRLmQvBEy95sPT2F5Rh3J6BCYkiFquMi");
+pub const USDC: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+const LOADER: Pubkey = pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
+/// SHA-256 of the reviewed program build.
+const BUILD: &str = "5f379d96d2943b94fc337de997f2f5b80b069eab5af5672c967192563794ac3c";
+const RECEIPT_LEN: usize = 177;
+const MAX_DEADLINE_SECS: u64 = 30 * 86_400;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum EscrowAction {
+    /// Lock the reward for a new job.
+    Fund(Terms),
+    /// Choose the worker of an open job.
+    Assign { job_id: String, worker: String },
+    /// Pay the worker 98% and the marketplace 2%.
+    Approve { job_id: String, result_hash: String },
+    /// Return the reward to this wallet.
+    Refund { job_id: String },
+}
+
+/// Terms the buyer sets. Everything else in the signed offer is fixed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Terms {
+    pub arbiter: String,
+    pub title: String,
+    pub details: String,
+    pub reward_usdc: String,
+    pub deadline: u64,
+    pub nonce: String,
+}
+
+/// Field order matters: the job id is the hash of this object as compact JSON.
+#[derive(Serialize)]
+struct Offer<'a> {
+    protocol: &'static str,
+    network: &'static str,
+    program: String,
+    buyer: String,
+    arbiter: String,
+    title: &'a str,
+    details: &'a str,
+    deadline: u64,
+    nonce: &'a str,
+    mint: String,
+    treasury: String,
+    gross_usdc: String,
+    worker_usdc: String,
+    fee_usdc: String,
+    fee_bps: u16,
+}
+
+/// Fixed six decimals, as in the published offer.
+fn usdc(atomic: u64) -> String {
+    format!("{}.{:06}", atomic / 1_000_000, atomic % 1_000_000)
+}
+
+pub fn parse_wallet(text: &str, role: &str) -> anyhow::Result<Pubkey> {
+    let key = Pubkey::from_str(text.trim())
+        .map_err(|_| anyhow::anyhow!("{role} '{text}' is not a Solana address"))?;
+    if !key.is_on_curve() || key == Pubkey::default() {
+        return Err(anyhow::anyhow!("{role} {key} is not a wallet address"));
+    }
+    Ok(key)
+}
+
+pub fn parse_digest(text: &str, name: &str) -> anyhow::Result<[u8; 32]> {
+    let valid = text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !valid {
+        return Err(anyhow::anyhow!(
+            "{name} must be 64 lowercase hex characters"
+        ));
+    }
+    let mut out = [0u8; 32];
+    hex::decode_to_slice(text, &mut out)?;
+    Ok(out)
+}
+
+pub struct Offered {
+    pub job_id: [u8; 32],
+    pub amount: u64,
+    pub arbiter: Pubkey,
+}
+
+impl Terms {
+    /// Validate the terms and derive the job id exactly as the marketplace does.
+    pub fn offer(&self, buyer: &Pubkey) -> anyhow::Result<Offered> {
+        let arbiter = parse_wallet(&self.arbiter, "arbiter")?;
+        if arbiter == *buyer || arbiter == TREASURY || *buyer == TREASURY {
+            return Err(anyhow::anyhow!(
+                "the arbiter must differ from the buyer and the marketplace treasury"
+            ));
+        }
+        // The marketplace trims these fields; other bytes would give another job id.
+        for (name, text, min, max) in [
+            ("title", &self.title, 3, 100),
+            ("details", &self.details, 5, 1500),
+        ] {
+            let edge = |c: char| c.is_whitespace() || c == '\u{feff}';
+            let units = text.encode_utf16().count();
+            if text.starts_with(edge) || text.ends_with(edge) || units < min || units > max {
+                return Err(anyhow::anyhow!(
+                    "{name} must be {min}-{max} characters without surrounding spaces"
+                ));
+            }
+        }
+        if self.nonce.len() != 32
+            || !self
+                .nonce
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(anyhow::anyhow!(
+                "nonce must be 16 random bytes in lowercase hex"
+            ));
+        }
+        let amount = parse_units(&self.reward_usdc, 6)?;
+        if amount == 0 || amount % 50 != 0 {
+            return Err(anyhow::anyhow!(
+                "reward_usdc must be a positive multiple of 0.000050"
+            ));
+        }
+        let fee = amount / 50;
+        let offer = Offer {
+            protocol: "manus.job.v1",
+            network: "solana:mainnet",
+            program: PROGRAM.to_string(),
+            buyer: buyer.to_string(),
+            arbiter: arbiter.to_string(),
+            title: &self.title,
+            details: &self.details,
+            deadline: self.deadline,
+            nonce: &self.nonce,
+            mint: USDC.to_string(),
+            treasury: TREASURY.to_string(),
+            gross_usdc: usdc(amount),
+            worker_usdc: usdc(amount - fee),
+            fee_usdc: usdc(fee),
+            fee_bps: 200,
+        };
+        Ok(Offered {
+            job_id: Sha256::digest(serde_json::to_string(&offer)?).into(),
+            amount,
+            arbiter,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Open,
+    Assigned,
+    Submitted,
+    Disputed,
+    Paid,
+    Refunded,
+}
+
+/// The on-chain receipt of a job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Receipt {
+    pub status: Status,
+    pub buyer: Pubkey,
+    pub job_id: [u8; 32],
+    pub worker: Pubkey,
+    pub result: [u8; 32],
+    pub amount: u64,
+    pub deadline: u64,
+    pub arbiter: Pubkey,
+}
+
+impl Receipt {
+    fn parse(data: &[u8]) -> anyhow::Result<Self> {
+        if data.len() != RECEIPT_LEN {
+            return Err(anyhow::anyhow!("invalid job receipt"));
+        }
+        let array = |at: usize| -> [u8; 32] { data[at..at + 32].try_into().expect("32 bytes") };
+        let number = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().expect("8 bytes"));
+        let status = match data[0] {
+            1 => Status::Open,
+            2 => Status::Assigned,
+            3 => Status::Submitted,
+            4 => Status::Disputed,
+            5 => Status::Paid,
+            6 => Status::Refunded,
+            other => return Err(anyhow::anyhow!("unknown job status {other}")),
+        };
+        Ok(Self {
+            status,
+            buyer: Pubkey::from(array(1)),
+            job_id: array(33),
+            worker: Pubkey::from(array(65)),
+            result: array(97),
+            amount: number(129),
+            deadline: number(137),
+            arbiter: Pubkey::from(array(145)),
+        })
+    }
+}
+
+pub fn receipt_address(buyer: &Pubkey, job_id: &[u8; 32]) -> Pubkey {
+    Pubkey::find_program_address(&[b"job", buyer.as_ref(), job_id], &PROGRAM).0
+}
+
+/// What the engine signs, shows to the human and checks against simulation.
+#[derive(Debug)]
+pub struct Plan {
+    pub job_id: [u8; 32],
+    pub instructions: Vec<Instruction>,
+    pub summary: String,
+    pub moves: Moves,
+    /// Escrow account when funding, the worker when assigning or paying.
+    pub counterparty: Option<Pubkey>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moves {
+    /// Exactly this much USDC leaves the wallet.
+    Out(u64),
+    /// No USDC leaves the wallet.
+    Nothing,
+    /// At least this much USDC comes back.
+    Back(u64),
+}
+
+fn instruction(
+    op: u8,
+    payload: &[u8],
+    mut accounts: Vec<AccountMeta>,
+    head: [Pubkey; 2],
+) -> Instruction {
+    let mut all = vec![
+        AccountMeta::new(head[0], true),
+        AccountMeta::new(head[1], false),
+    ];
+    all.append(&mut accounts);
+    let mut data = vec![op];
+    data.extend_from_slice(payload);
+    Instruction {
+        program_id: PROGRAM,
+        accounts: all,
+        data,
+    }
+}
+
+fn create_ata(payer: &Pubkey, owner: &Pubkey) -> Instruction {
+    create_associated_token_account_idempotent(payer, owner, &USDC, &spl_token::id())
+}
+
+fn fund_instructions(buyer: &Pubkey, offered: &Offered, deadline: u64) -> Vec<Instruction> {
+    let state = receipt_address(buyer, &offered.job_id);
+    let mut payload = offered.job_id.to_vec();
+    payload.extend_from_slice(&offered.amount.to_le_bytes());
+    payload.extend_from_slice(&deadline.to_le_bytes());
+    payload.extend_from_slice(offered.arbiter.as_ref());
+    let accounts = vec![
+        AccountMeta::new(get_associated_token_address(&state, &USDC), false),
+        AccountMeta::new_readonly(USDC, false),
+        AccountMeta::new(get_associated_token_address(buyer, &USDC), false),
+        AccountMeta::new_readonly(spl_token::id(), false),
+        AccountMeta::new_readonly(solana_system_interface::program::id(), false),
+    ];
+    vec![
+        create_ata(buyer, &state),
+        instruction(0, &payload, accounts, [*buyer, state]),
+    ]
+}
+
+fn settle_instructions(receipt: &Receipt, pay: bool) -> Vec<Instruction> {
+    let buyer = receipt.buyer;
+    let state = receipt_address(&buyer, &receipt.job_id);
+    let mut out = vec![create_ata(&buyer, &buyer)];
+    let mut accounts = vec![
+        AccountMeta::new(get_associated_token_address(&state, &USDC), false),
+        AccountMeta::new_readonly(USDC, false),
+        AccountMeta::new(buyer, false),
+        AccountMeta::new(get_associated_token_address(&buyer, &USDC), false),
+        AccountMeta::new_readonly(spl_token::id(), false),
+    ];
+    if pay {
+        for owner in [receipt.worker, TREASURY] {
+            out.push(create_ata(&buyer, &owner));
+            accounts.push(AccountMeta::new(
+                get_associated_token_address(&owner, &USDC),
+                false,
+            ));
+        }
+    }
+    let op = if pay { 3 } else { 4 };
+    out.push(instruction(op, &receipt.result, accounts, [buyer, state]));
+    out
+}
+
+/// Decide what `action` does given the receipt currently on chain, if any.
+pub fn plan(
+    action: &EscrowAction,
+    buyer: &Pubkey,
+    receipt: Option<&Receipt>,
+    now: u64,
+) -> anyhow::Result<Plan> {
+    let job_id = action.job_id(buyer)?;
+    let id = &hex::encode(job_id)[..8];
+    if let EscrowAction::Fund(terms) = action {
+        if receipt.is_some() {
+            return Err(anyhow::anyhow!(
+                "job {id} is already funded; nothing was sent"
+            ));
+        }
+        if terms.deadline <= now || terms.deadline - now > MAX_DEADLINE_SECS {
+            return Err(anyhow::anyhow!("deadline must be within the next 30 days"));
+        }
+        let offered = terms.offer(buyer)?;
+        let title: String = terms
+            .title
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(30)
+            .collect();
+        return Ok(Plan {
+            job_id,
+            instructions: fund_instructions(buyer, &offered, terms.deadline),
+            summary: format!(
+                "Lock {} USDC in escrow job {id}, arbiter {}: {title}",
+                format_units(offered.amount, 6),
+                offered.arbiter
+            ),
+            moves: Moves::Out(offered.amount),
+            counterparty: Some(receipt_address(buyer, &job_id)),
+        });
+    }
+
+    let receipt = receipt.ok_or_else(|| anyhow::anyhow!("job {id} is not on chain"))?;
+    if receipt.buyer != *buyer || receipt.job_id != job_id {
+        return Err(anyhow::anyhow!("job {id} belongs to another buyer"));
+    }
+    let amount = format_units(receipt.amount, 6);
+    match action {
+        EscrowAction::Fund(_) => unreachable!("handled above"),
+        EscrowAction::Assign { worker, .. } => {
+            let worker = parse_wallet(worker, "worker")?;
+            if receipt.status != Status::Open || now >= receipt.deadline {
+                return Err(anyhow::anyhow!("job {id} is no longer open"));
+            }
+            if [*buyer, receipt.arbiter, TREASURY].contains(&worker) {
+                return Err(anyhow::anyhow!(
+                    "the worker cannot be the buyer, the arbiter or the treasury"
+                ));
+            }
+            let state = receipt_address(buyer, &job_id);
+            Ok(Plan {
+                job_id,
+                instructions: vec![instruction(1, worker.as_ref(), vec![], [*buyer, state])],
+                summary: format!("Assign escrow job {id} ({amount} USDC) to {worker}"),
+                moves: Moves::Nothing,
+                counterparty: Some(worker),
+            })
+        }
+        EscrowAction::Approve { result_hash, .. } => {
+            if !matches!(receipt.status, Status::Submitted | Status::Disputed) {
+                return Err(anyhow::anyhow!("job {id} has no result to approve"));
+            }
+            if parse_digest(result_hash, "result_hash")? != receipt.result {
+                return Err(anyhow::anyhow!(
+                    "result_hash differs from the submitted result; check the work again"
+                ));
+            }
+            let fee = receipt.amount / 50;
+            Ok(Plan {
+                job_id,
+                instructions: settle_instructions(receipt, true),
+                summary: format!(
+                    "Pay escrow job {id}: {} USDC to {}, fee {} USDC",
+                    format_units(receipt.amount - fee, 6),
+                    receipt.worker,
+                    format_units(fee, 6)
+                ),
+                moves: Moves::Nothing,
+                counterparty: Some(receipt.worker),
+            })
+        }
+        EscrowAction::Refund { .. } => {
+            let allowed = receipt.status == Status::Open
+                || (receipt.status == Status::Assigned && now > receipt.deadline);
+            if !allowed {
+                return Err(anyhow::anyhow!(
+                    "job {id} cannot be refunded now: only before assignment, or after the deadline without a result"
+                ));
+            }
+            Ok(Plan {
+                job_id,
+                instructions: settle_instructions(receipt, false),
+                summary: format!("Refund escrow job {id}: {amount} USDC back to this wallet"),
+                moves: Moves::Back(receipt.amount),
+                counterparty: None,
+            })
+        }
+    }
+}
+
+impl EscrowAction {
+    pub fn job_id(&self, buyer: &Pubkey) -> anyhow::Result<[u8; 32]> {
+        match self {
+            EscrowAction::Fund(terms) => Ok(terms.offer(buyer)?.job_id),
+            EscrowAction::Assign { job_id, .. }
+            | EscrowAction::Approve { job_id, .. }
+            | EscrowAction::Refund { job_id } => parse_digest(job_id, "job_id"),
+        }
+    }
+}
+
+/// The program can be upgraded, so compare the deployed bytes with the reviewed build.
+fn check_build(program: Option<&Account>, data: Option<&Account>) -> anyhow::Result<()> {
+    let matches = match (program, data) {
+        (Some(program), Some(data)) => {
+            let data_address = Pubkey::find_program_address(&[PROGRAM.as_ref()], &LOADER).0;
+            program.owner == LOADER
+                && program.executable
+                && data.owner == LOADER
+                && program.data.len() == 36
+                && program.data[..4] == [2, 0, 0, 0]
+                && program.data[4..] == *data_address.as_ref()
+                && data.data.len() > 45
+                && data.data[..4] == [3, 0, 0, 0]
+                && hex::encode(Sha256::digest(&data.data[45..])) == BUILD
+        }
+        _ => false,
+    };
+    if matches {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!(
+            "the escrow program on chain is not the reviewed build; refusing to sign"
+        ))
+    }
+}
+
+/// Check the program and read the job's receipt.
+pub async fn load(
+    rpc: &RpcClient,
+    buyer: &Pubkey,
+    job_id: &[u8; 32],
+) -> anyhow::Result<Option<Receipt>> {
+    let data_address = Pubkey::find_program_address(&[PROGRAM.as_ref()], &LOADER).0;
+    let keys = [PROGRAM, data_address, receipt_address(buyer, job_id)];
+    let accounts = rpc
+        .get_multiple_accounts_with_commitment(&keys, CommitmentConfig::confirmed())
+        .await?
+        .value;
+    let get = |at: usize| accounts.get(at).and_then(Option::as_ref);
+    check_build(get(0), get(1))?;
+    match get(2) {
+        Some(account) if account.owner == PROGRAM => Receipt::parse(&account.data).map(Some),
+        // Lamports sent to the address in advance do not make it a job.
+        _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    // Generated by the marketplace's own transaction builder.
+    fn vectors() -> Value {
+        serde_json::from_str(include_str!("../tests/escrow_vectors.json")).unwrap()
+    }
+
+    fn key(value: &Value) -> Pubkey {
+        Pubkey::from_str(value.as_str().unwrap()).unwrap()
+    }
+
+    fn terms(value: &Value) -> Terms {
+        serde_json::from_value(value.clone()).unwrap()
+    }
+
+    fn receipt(v: &Value, status: Status) -> Receipt {
+        let terms = terms(&v["terms"]);
+        let offered = terms.offer(&key(&v["buyer"])).unwrap();
+        let mut result = [0; 32];
+        hex::decode_to_slice(v["result_hash"].as_str().unwrap(), &mut result).unwrap();
+        Receipt {
+            status,
+            buyer: key(&v["buyer"]),
+            job_id: offered.job_id,
+            worker: key(&v["worker"]),
+            result,
+            amount: offered.amount,
+            deadline: terms.deadline,
+            arbiter: offered.arbiter,
+        }
+    }
+
+    fn assert_same(actual: &[Instruction], expected: &Value) {
+        let expected = expected.as_array().unwrap();
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().zip(expected) {
+            assert_eq!(a.program_id, key(&e["program"]));
+            assert_eq!(hex::encode(&a.data), e["data"].as_str().unwrap());
+            let accounts: Vec<Value> = a
+                .accounts
+                .iter()
+                .map(|m| {
+                    let role = u8::from(m.is_writable) + 2 * u8::from(m.is_signer);
+                    serde_json::json!([m.pubkey.to_string(), role])
+                })
+                .collect();
+            assert_eq!(Value::Array(accounts), e["accounts"]);
+        }
+    }
+
+    #[test]
+    fn job_ids_match_the_marketplace() {
+        let v = vectors();
+        let buyer = key(&v["buyer"]);
+        for (input, id) in [("terms", "job_id"), ("weird", "weird_job_id")] {
+            let offered = terms(&v[input]).offer(&buyer).unwrap();
+            assert_eq!(hex::encode(offered.job_id), v[id].as_str().unwrap());
+        }
+        let offered = terms(&v["terms"]).offer(&buyer).unwrap();
+        assert_eq!(receipt_address(&buyer, &offered.job_id), key(&v["state"]));
+    }
+
+    #[test]
+    fn instructions_match_the_marketplace() {
+        let v = vectors();
+        let buyer = key(&v["buyer"]);
+        let terms = terms(&v["terms"]);
+        let job_id = v["job_id"].as_str().unwrap().to_string();
+        let now = terms.deadline - 60;
+
+        let fund = plan(&EscrowAction::Fund(terms.clone()), &buyer, None, now).unwrap();
+        assert_same(&fund.instructions, &v["ops"]["fund"]);
+        assert_eq!(fund.moves, Moves::Out(500_000));
+        assert!(fund.summary.contains(&terms.arbiter));
+
+        let assign = EscrowAction::Assign {
+            job_id: job_id.clone(),
+            worker: v["worker"].as_str().unwrap().into(),
+        };
+        let assign = plan(&assign, &buyer, Some(&receipt(&v, Status::Open)), now).unwrap();
+        assert_same(&assign.instructions, &v["ops"]["assign"]);
+
+        let approve = EscrowAction::Approve {
+            job_id: job_id.clone(),
+            result_hash: v["result_hash"].as_str().unwrap().into(),
+        };
+        let approve = plan(&approve, &buyer, Some(&receipt(&v, Status::Submitted)), now).unwrap();
+        assert_same(&approve.instructions, &v["ops"]["approve"]);
+        assert!(approve.summary.contains("0.49 USDC"));
+        assert!(approve.summary.contains("fee 0.01 USDC"));
+
+        // The vector carries a result hash, so the refund is of an expired assignment.
+        let refund = EscrowAction::Refund { job_id };
+        let late = terms.deadline + 1;
+        let refund = plan(&refund, &buyer, Some(&receipt(&v, Status::Assigned)), late).unwrap();
+        assert_same(&refund.instructions, &v["ops"]["refund"]);
+        assert_eq!(refund.moves, Moves::Back(500_000));
+    }
+
+    #[test]
+    fn unsafe_or_late_actions_are_refused() {
+        let v = vectors();
+        let buyer = key(&v["buyer"]);
+        let good = terms(&v["terms"]);
+        let now = good.deadline - 60;
+        let job_id = v["job_id"].as_str().unwrap().to_string();
+
+        for change in [
+            (|t: &mut Terms| t.arbiter = TREASURY.to_string()) as fn(&mut Terms),
+            |t| t.arbiter = Pubkey::default().to_string(),
+            |t| t.title = " padded".into(),
+            |t| t.nonce = "AB".repeat(16),
+            |t| t.reward_usdc = "0.000051".into(),
+            |t| t.reward_usdc = "0".into(),
+            |t| t.deadline += 31 * 86_400,
+            |t| t.deadline -= 120,
+        ] {
+            let mut bad = good.clone();
+            change(&mut bad);
+            assert!(
+                plan(&EscrowAction::Fund(bad.clone()), &buyer, None, now).is_err(),
+                "{bad:?}"
+            );
+        }
+        let own_arbiter = Terms {
+            arbiter: buyer.to_string(),
+            ..good.clone()
+        };
+        assert!(plan(&EscrowAction::Fund(own_arbiter), &buyer, None, now).is_err());
+        let open = receipt(&v, Status::Open);
+        assert!(plan(&EscrowAction::Fund(good), &buyer, Some(&open), now).is_err());
+
+        let assign = |worker: Pubkey| EscrowAction::Assign {
+            job_id: job_id.clone(),
+            worker: worker.to_string(),
+        };
+        assert!(plan(&assign(open.arbiter), &buyer, Some(&open), now).is_err());
+        assert!(plan(&assign(buyer), &buyer, Some(&open), now).is_err());
+        let assigned = receipt(&v, Status::Assigned);
+        assert!(plan(&assign(open.worker), &buyer, Some(&assigned), now).is_err());
+        assert!(plan(
+            &assign(open.worker),
+            &Pubkey::new_unique(),
+            Some(&open),
+            now
+        )
+        .is_err());
+
+        let submitted = receipt(&v, Status::Submitted);
+        let wrong = EscrowAction::Approve {
+            job_id: job_id.clone(),
+            result_hash: "00".repeat(32),
+        };
+        assert!(plan(&wrong, &buyer, Some(&submitted), now).is_err());
+        let refund = EscrowAction::Refund { job_id };
+        assert!(plan(&refund, &buyer, Some(&assigned), now).is_err());
+        assert!(plan(&refund, &buyer, Some(&submitted), now + 1_000).is_err());
+        assert!(plan(&refund, &buyer, None, now).is_err());
+    }
+
+    #[test]
+    fn another_program_build_is_refused() {
+        let data_address = Pubkey::find_program_address(&[PROGRAM.as_ref()], &LOADER).0;
+        let mut pointer = vec![2, 0, 0, 0];
+        pointer.extend_from_slice(data_address.as_ref());
+        let account = |data: Vec<u8>, executable| Account {
+            lamports: 1,
+            data,
+            owner: LOADER,
+            executable,
+            rent_epoch: 0,
+        };
+        let mut upgraded = vec![3, 0, 0, 0];
+        upgraded.resize(200, 7);
+        let program = account(pointer, true);
+        assert!(check_build(Some(&program), Some(&account(upgraded, false))).is_err());
+        assert!(check_build(Some(&program), None).is_err());
+    }
+
+    #[test]
+    fn receipts_parse_by_layout() {
+        let v = vectors();
+        let expected = receipt(&v, Status::Submitted);
+        let mut data = vec![3];
+        data.extend_from_slice(expected.buyer.as_ref());
+        data.extend_from_slice(&expected.job_id);
+        data.extend_from_slice(expected.worker.as_ref());
+        data.extend_from_slice(&expected.result);
+        data.extend_from_slice(&expected.amount.to_le_bytes());
+        data.extend_from_slice(&expected.deadline.to_le_bytes());
+        data.extend_from_slice(expected.arbiter.as_ref());
+        assert_eq!(Receipt::parse(&data).unwrap(), expected);
+        data[0] = 0;
+        assert!(Receipt::parse(&data).is_err());
+        assert!(Receipt::parse(&data[1..]).is_err());
+    }
+}

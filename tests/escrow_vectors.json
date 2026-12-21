@@ -1,0 +1,308 @@
+{
+ "buyer": "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+ "worker": "62nDCCFAhmqYqXrzbiMjbb2mVdqa47AfjCoSzFhfz8PU",
+ "result_hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+ "terms": {
+  "arbiter": "QEpDHhdp6vRBvcamULgTr7jXhBdAhdgXkcf8b8mgYQR",
+  "nonce": "abababababababababababababababab",
+  "deadline": 1798000000,
+  "reward_usdc": "0.50",
+  "title": "SOL · Count bullish days from 2024-10-04",
+  "details": "manus.up-days.v1\nCount days with close > open in these 30 UTC [open,close] pairs. Submit SHA-256 of the decimal count (UTF-8, no spaces, leading zeros or newline). Input fixed by buyer. Data via https://www.coinlore.com/\n{\"asset\":\"SOL\",\"start\":1728000000,\"pairs\":[[11.5,1],[11.5,2],[11.5,3],[11.5,4],[11.5,5],[11.5,6],[11.5,7],[11.5,8],[11.5,9],[11.5,10],[11.5,11],[11.5,12],[11.5,13],[11.5,14],[11.5,15],[11.5,16],[11.5,17],[11.5,18],[11.5,19],[11.5,20],[11.5,21],[11.5,22],[11.5,23],[11.5,24],[11.5,25],[11.5,26],[11.5,27],[11.5,28],[11.5,29],[11.5,30]]}"
+ },
+ "job_id": "319040fc414b231a5f6bdd879e4ff4ea27cd221072bbd1528ac3b5d794765830",
+ "state": "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+ "weird": {
+  "arbiter": "QEpDHhdp6vRBvcamULgTr7jXhBdAhdgXkcf8b8mgYQR",
+  "nonce": "abababababababababababababababab",
+  "deadline": 1798000000,
+  "reward_usdc": "0.000050",
+  "title": "Тест \"quotes\" \\ · tab",
+  "details": "line1\nline2\t\u0001   emoji 🙂 </script>"
+ },
+ "weird_job_id": "452837becd99ed81328b14e72cecd60112e4604a48593e0f0ed6a9f54415967b",
+ "ops": {
+  "fund": [
+   {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      1
+     ],
+     [
+      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      0
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "11111111111111111111111111111111",
+      0
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ]
+    ],
+    "data": "01"
+   },
+   {
+    "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      1
+     ],
+     [
+      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      1
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      1
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ],
+     [
+      "11111111111111111111111111111111",
+      0
+     ]
+    ],
+    "data": "00319040fc414b231a5f6bdd879e4ff4ea27cd221072bbd1528ac3b5d79476583020a1070000000000804d2b6b0000000005f3fa67c03b5aa5345e0351ebeeaa8925f97ae5576bcd7dfc9d4ca3fe5dece2"
+   }
+  ],
+  "assign": [
+   {
+    "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      1
+     ]
+    ],
+    "data": "014abf2282871d5f0d3bfb643811b7a912471c48024b0ed3843c4c2a7768fd745b"
+   }
+  ],
+  "approve": [
+   {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      1
+     ],
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      0
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "11111111111111111111111111111111",
+      0
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ]
+    ],
+    "data": "01"
+   },
+   {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "J7B2TmqEV3h2uM2zDt7rBU7Rjqsu7HPeFFesKhWfB3oS",
+      1
+     ],
+     [
+      "62nDCCFAhmqYqXrzbiMjbb2mVdqa47AfjCoSzFhfz8PU",
+      0
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "11111111111111111111111111111111",
+      0
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ]
+    ],
+    "data": "01"
+   },
+   {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "USGuFieGYSu7y3h3nm8GCd9NnzdptczQNYAgPGnNT69",
+      1
+     ],
+     [
+      "8vLghUcHrLQQqRLmQvBEy95sPT2F5Rh3J6BCYkiFquMi",
+      0
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "11111111111111111111111111111111",
+      0
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ]
+    ],
+    "data": "01"
+   },
+   {
+    "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      1
+     ],
+     [
+      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      1
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      1
+     ],
+     [
+      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      1
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ],
+     [
+      "J7B2TmqEV3h2uM2zDt7rBU7Rjqsu7HPeFFesKhWfB3oS",
+      1
+     ],
+     [
+      "USGuFieGYSu7y3h3nm8GCd9NnzdptczQNYAgPGnNT69",
+      1
+     ]
+    ],
+    "data": "03cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+   }
+  ],
+  "refund": [
+   {
+    "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      1
+     ],
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      0
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "11111111111111111111111111111111",
+      0
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ]
+    ],
+    "data": "01"
+   },
+   {
+    "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
+    "accounts": [
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      3
+     ],
+     [
+      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      1
+     ],
+     [
+      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      1
+     ],
+     [
+      "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      0
+     ],
+     [
+      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      1
+     ],
+     [
+      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      1
+     ],
+     [
+      "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      0
+     ]
+    ],
+    "data": "04cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+   }
+  ]
+ }
+}

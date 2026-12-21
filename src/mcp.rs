@@ -181,6 +181,17 @@ pub async fn call(wallet: &AgentWallet, name: &str, args: &Value) -> anyhow::Res
             };
             wallet.execute(request, request_id, dry_run).await
         }
+        "escrow" => {
+            // Unknown or missing fields fail here, before anything is built.
+            let action: crate::escrow::EscrowAction = serde_json::from_value(args.clone())
+                .map_err(|error| anyhow::anyhow!("invalid escrow request: {error}"))?;
+            let job_id = hex::encode(action.job_id(&wallet.address())?);
+            let mut result = wallet
+                .execute(Request::Escrow(action), request_id, dry_run)
+                .await?;
+            result["job_id"] = json!(job_id);
+            Ok(result)
+        }
         "history" => wallet.history(args["limit"].as_i64().unwrap_or(20)).await,
         "operation" => wallet.operation(&required("id")?).await,
         "create_invoice" => {
@@ -397,6 +408,29 @@ fn tools() -> Value {
         }
     });
     json!([
+        {
+            "name": "escrow",
+            "description": "Buyer steps for a manuspay.xyz escrow job in USDC (mainnet): fund, assign, approve, refund. Always asks the human. Preview with dry_run first.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["fund", "assign", "approve", "refund"] },
+                    "arbiter": { "type": "string", "description": "fund: wallet that resolves disputes. Cannot be changed later." },
+                    "title": { "type": "string", "description": "fund: public title, 3-100 characters." },
+                    "details": { "type": "string", "description": "fund: public deliverables, 5-1500 characters." },
+                    "reward_usdc": { "type": "string", "description": "fund: gross USDC, a multiple of 0.000050. The worker gets 98%." },
+                    "deadline": { "type": "integer", "description": "fund: Unix seconds within 30 days." },
+                    "nonce": { "type": "string", "description": "fund: 16 random bytes in lowercase hex. Save all fund fields: post_job needs the same values to list the job. A new nonce is a new charge." },
+                    "job_id": { "type": "string", "description": "assign, approve, refund: job id from the marketplace." },
+                    "worker": { "type": "string", "description": "assign: applicant to choose." },
+                    "result_hash": { "type": "string", "description": "approve: SHA-256 of the work you reviewed. Must equal the submitted one." },
+                    "request_id": request_id,
+                    "dry_run": dry_run
+                },
+                "required": ["action"]
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }
+        },
         {
             "name": "wallet_status",
             "description": "Your wallet address, balances, budget, what you spent in the last 24h, and how approvals work. Call this before spending.",
@@ -670,7 +704,7 @@ mod tests {
     fn tool_surface_is_small_and_well_formed() {
         let tools = tools();
         let tools = tools.as_array().unwrap();
-        assert_eq!(tools.len(), 19);
+        assert_eq!(tools.len(), 20);
         for tool in tools {
             assert!(tool["name"].is_string());
             assert!(tool["description"].as_str().unwrap().len() > 10);
@@ -720,6 +754,7 @@ mod tests {
             "unstake",
             "pay_invoice",
             "pay_x402",
+            "escrow",
         ] {
             let ann = &by_name(fm)["annotations"];
             assert_eq!(ann["readOnlyHint"], false, "{fm}");
