@@ -16,6 +16,8 @@ manus agent connect claude     # or: codex, gemini
 
 ## Try Manus Services without installing a wallet
 
+Get a live Pyth price with `pyth_price({"symbol":"SOL"})` or [try the HTTP endpoint](https://manuspay.xyz/api/pyth?symbol=SOL). BTC, ETH and USDC are also available.
+
 Connect the separate public server with `codex mcp add manus-services --url https://manuspay.xyz/mcp`
 or `claude mcp add --transport http manus-services https://manuspay.xyz/mcp`.
 For stdio, use `npx -y github:sergio12S/manus-agent#v0.1.6` with Node 22+.
