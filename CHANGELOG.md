@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 — 2026-12-22
 
 - `escrow` can sign the login and the messages of the private job chat with `sign_chat`.
 - The escrow tool accepts the program build that gives the arbiter of a dispute 14 days, and reads
