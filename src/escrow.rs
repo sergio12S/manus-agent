@@ -25,8 +25,11 @@ pub const PROGRAM: Pubkey = pubkey!("2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8
 pub const TREASURY: Pubkey = pubkey!("8vLghUcHrLQQqRLmQvBEy95sPT2F5Rh3J6BCYkiFquMi");
 pub const USDC: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 const LOADER: Pubkey = pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
-/// SHA-256 of the reviewed program build.
-const BUILD: &str = "5f379d96d2943b94fc337de997f2f5b80b069eab5af5672c967192563794ac3c";
+/// SHA-256 of the reviewed program builds. The second one limits the buyer's review to three days.
+const BUILDS: [&str; 2] = [
+    "5f379d96d2943b94fc337de997f2f5b80b069eab5af5672c967192563794ac3c",
+    "f9ce716e5997980d5ae2a95f4f3ff0eb073174dc34eba0598ff154d39c5231fa",
+];
 const RECEIPT_LEN: usize = 177;
 const MAX_DEADLINE_SECS: u64 = 30 * 86_400;
 
@@ -206,7 +209,9 @@ impl Receipt {
         let status = match data[0] {
             1 => Status::Open,
             2 => Status::Assigned,
-            3 => Status::Submitted,
+            // 7 is a submitted result whose review has a time limit. The deadline field then
+            // holds the end of the review, which matters only for assigned jobs here.
+            3 | 7 => Status::Submitted,
             4 => Status::Disputed,
             5 => Status::Paid,
             6 => Status::Refunded,
@@ -448,7 +453,7 @@ fn check_build(program: Option<&Account>, data: Option<&Account>) -> anyhow::Res
                 && program.data[4..] == *data_address.as_ref()
                 && data.data.len() > 45
                 && data.data[..4] == [3, 0, 0, 0]
-                && hex::encode(Sha256::digest(&data.data[45..])) == BUILD
+                && BUILDS.contains(&hex::encode(Sha256::digest(&data.data[45..])).as_str())
         }
         _ => false,
     };
@@ -677,6 +682,10 @@ mod tests {
         data.extend_from_slice(&expected.deadline.to_le_bytes());
         data.extend_from_slice(expected.arbiter.as_ref());
         assert_eq!(Receipt::parse(&data).unwrap(), expected);
+        data[0] = 7;
+        assert_eq!(Receipt::parse(&data).unwrap().status, Status::Submitted);
+        data[0] = 8;
+        assert!(Receipt::parse(&data).is_err());
         data[0] = 0;
         assert!(Receipt::parse(&data).is_err());
         assert!(Receipt::parse(&data[1..]).is_err());
