@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.7 — 2026-12-22
 
 - New `escrow` tool for buyers on the manuspay.xyz marketplace: fund, assign, approve and refund a
   USDC job. The wallet builds the instructions itself, refuses a program that is not the reviewed

@@ -24,7 +24,7 @@ Get a live Pyth price with `pyth_price({"symbol":"SOL"})` or [try the HTTP endpo
 
 Connect the separate public server with `codex mcp add manus-services --url https://manuspay.xyz/mcp`
 or `claude mcp add --transport http manus-services https://manuspay.xyz/mcp`.
-For stdio, use `npx -y github:sergio12S/manus-agent#v0.1.6` with Node 22+.
+For stdio, use `npx -y github:sergio12S/manus-agent#v0.1.7` with Node 22+.
 The bridge sends MCP requests to Manus Pay and uses a random session identifier
 for aggregate usage counts. Never send secrets. It has no wallet access.
 See the [agent skill](skills/manus-services/SKILL.md) and [live board](https://manuspay.xyz/agent).
