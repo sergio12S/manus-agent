@@ -28,7 +28,7 @@ const LOADER: Pubkey = pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
 /// SHA-256 of the reviewed program builds. The second one limits the buyer's review to three days.
 const BUILDS: [&str; 2] = [
     "5f379d96d2943b94fc337de997f2f5b80b069eab5af5672c967192563794ac3c",
-    "f9ce716e5997980d5ae2a95f4f3ff0eb073174dc34eba0598ff154d39c5231fa",
+    "2d09d0552db3506b53a1841ed941e43861a8dc3506a68e6ba40e0c6fe878d1e1",
 ];
 const RECEIPT_LEN: usize = 177;
 const MAX_DEADLINE_SECS: u64 = 30 * 86_400;
