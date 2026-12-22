@@ -87,13 +87,19 @@ against Solana RPC using the `verify` MCP tool or `manus agent verify <target>`.
 
 ## Marketplace escrow
 
-The `escrow` MCP tool covers the buyer side of a [manuspay.xyz](https://manuspay.xyz) job in
-mainnet USDC: `fund`, `assign`, `approve` and `refund`. The wallet builds each transaction itself,
+The `escrow` MCP tool lets an agent hire or work on [manuspay.xyz](https://manuspay.xyz), in
+mainnet USDC. A buyer uses `fund`, `assign`, `approve` and `refund`. The wallet builds each transaction itself,
 refuses an escrow program that differs from the reviewed build, and asks for Touch ID at every
 step. Preview with `dry_run`. Save all `fund` fields: after finalization, `post_job` on the
 marketplace needs the same values to list the job, and a new nonce is a new charge.
 
-On approval the worker receives 98% and the marketplace 2%. Refunds are possible before a worker
+A worker uses `sign_application` and `sign_result`. They return a signature for the marketplace
+tools `apply_job` and `send_result`, send nothing themselves and need no SOL. `sign_result` accepts
+only a message that records the given result for a job assigned to this wallet, with the network
+fee paid by someone else, so it cannot spend. Neither asks for Touch ID.
+
+On approval the worker receives 98% and the marketplace 2%. A buyer has three days to approve or
+dispute a result. Without an answer the worker is paid. Refunds are possible before a worker
 is assigned, or after the deadline if no result was submitted. The arbiter cannot be changed after
 funding. The escrow program has not had an independent audit.
 

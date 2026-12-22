@@ -1,4 +1,4 @@
-//! Buyer side of the Manus marketplace escrow.
+//! Buyer and worker sides of the Manus marketplace escrow.
 //!
 //! The wallet builds every instruction from the job terms or from the on-chain
 //! receipt. It never signs bytes supplied by the marketplace server, and it checks
@@ -11,6 +11,7 @@ use solana_sdk::{
     account::Account,
     commitment_config::CommitmentConfig,
     instruction::{AccountMeta, Instruction},
+    message::VersionedMessage,
     pubkey,
     pubkey::Pubkey,
 };
@@ -487,6 +488,103 @@ pub async fn load(
     }
 }
 
+/// The public text a worker signs to apply. It is a JSON array, never a transaction.
+pub fn application_message(
+    job_id: &str,
+    worker: &Pubkey,
+    proposal: &str,
+) -> anyhow::Result<String> {
+    parse_digest(job_id, "job_id")?;
+    let edge = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let units = proposal.encode_utf16().count();
+    if units == 0 || units > 600 || proposal.starts_with(edge) || proposal.ends_with(edge) {
+        return Err(anyhow::anyhow!(
+            "proposal must be 1-600 characters without surrounding spaces"
+        ));
+    }
+    Ok(serde_json::to_string(&(
+        "manus.apply.v1",
+        PROGRAM.to_string(),
+        job_id,
+        worker.to_string(),
+        proposal,
+    ))?)
+}
+
+/// Accept only a message that records `result` for a job, paid for by someone else.
+/// Returns the receipt account it writes to.
+pub fn check_result_message(
+    bytes: &[u8],
+    worker: &Pubkey,
+    result: &[u8; 32],
+) -> anyhow::Result<Pubkey> {
+    let refused =
+        || anyhow::anyhow!("this message does more than submit the given result; refusing to sign");
+    let message: VersionedMessage = bincode::deserialize(bytes).map_err(|_| refused())?;
+    if bincode::serialize(&message)? != bytes {
+        return Err(refused());
+    }
+    let VersionedMessage::V0(message) = message else {
+        return Err(refused());
+    };
+    let keys = &message.account_keys;
+    let [instruction] = message.instructions.as_slice() else {
+        return Err(refused());
+    };
+    let key = |index: u8| keys.get(index as usize);
+    let mut expected = vec![2u8];
+    expected.extend_from_slice(result);
+    let [actor, receipt] = instruction.accounts.as_slice() else {
+        return Err(refused());
+    };
+    let exact = message.address_table_lookups.is_empty()
+        && message.header.num_required_signatures == 2
+        && message.header.num_readonly_signed_accounts == 0
+        && message.header.num_readonly_unsigned_accounts == 1
+        && keys.len() == 4
+        && keys[0] != *worker
+        && key(instruction.program_id_index) == Some(&PROGRAM)
+        && key(*actor) == Some(worker)
+        && *actor == 1
+        && *receipt == 2
+        && instruction.program_id_index == 3
+        && instruction.data == expected;
+    match key(*receipt) {
+        Some(receipt) if exact => Ok(*receipt),
+        _ => Err(refused()),
+    }
+}
+
+/// Check on chain that `receipt` is an assigned job of this worker with the given id.
+pub async fn load_assigned(
+    rpc: &RpcClient,
+    address: &Pubkey,
+    worker: &Pubkey,
+    job_id: &[u8; 32],
+    now: u64,
+) -> anyhow::Result<Receipt> {
+    let account = rpc
+        .get_account_with_commitment(address, CommitmentConfig::confirmed())
+        .await?
+        .value
+        .filter(|account| account.owner == PROGRAM)
+        .ok_or_else(|| anyhow::anyhow!("the job is not on chain"))?;
+    let buyer = Receipt::parse(&account.data)?.buyer;
+    if receipt_address(&buyer, job_id) != *address {
+        return Err(anyhow::anyhow!("the message belongs to another job"));
+    }
+    // Reads again together with the program build.
+    let receipt = load(rpc, &buyer, job_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("the job is not on chain"))?;
+    if receipt.status != Status::Assigned || receipt.worker != *worker || now > receipt.deadline {
+        return Err(anyhow::anyhow!(
+            "this job is not assigned to this wallet, or its deadline has passed"
+        ));
+    }
+    Ok(receipt)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,6 +746,54 @@ mod tests {
         assert!(plan(&refund, &buyer, Some(&assigned), now).is_err());
         assert!(plan(&refund, &buyer, Some(&submitted), now + 1_000).is_err());
         assert!(plan(&refund, &buyer, None, now).is_err());
+    }
+
+    #[test]
+    fn a_worker_signs_only_the_exact_application_and_result() {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        let v = vectors();
+        let (worker, m) = (key(&v["worker"]), &v["messages"]);
+        let job_id = v["job_id"].as_str().unwrap();
+        let proposal = m["proposal"].as_str().unwrap();
+        assert_eq!(
+            application_message(job_id, &worker, proposal).unwrap(),
+            m["application"].as_str().unwrap()
+        );
+        assert!(application_message(job_id, &worker, " padded").is_err());
+        assert!(application_message(job_id, &worker, "").is_err());
+        assert!(application_message("abc", &worker, "Ready").is_err());
+
+        let bytes = |name: &str| B64.decode(m[name].as_str().unwrap()).unwrap();
+        let mut result = [0u8; 32];
+        hex::decode_to_slice(v["result_hash"].as_str().unwrap(), &mut result).unwrap();
+        let good = bytes("result");
+        assert_eq!(
+            check_result_message(&good, &worker, &result).unwrap(),
+            key(&v["state"])
+        );
+        // Another result, another wallet, a fee paid by the worker, another action, two actions.
+        assert!(check_result_message(&good, &worker, &[1; 32]).is_err());
+        assert!(check_result_message(&good, &key(&v["buyer"]), &result).is_err());
+        for name in ["self_paid", "approve", "twice"] {
+            assert!(
+                check_result_message(&bytes(name), &worker, &result).is_err(),
+                "{name}"
+            );
+        }
+        // No single changed byte may pass, except in the fee payer, blockhash or receipt keys,
+        // which cannot spend anything and are checked on chain.
+        let mut accepted = vec![];
+        for at in 0..good.len() {
+            let mut changed = good.clone();
+            changed[at] ^= 1;
+            if check_result_message(&changed, &worker, &result).is_ok() {
+                accepted.push(at);
+            }
+        }
+        assert!(accepted.len() <= 96, "{accepted:?}");
+        let mut longer = good.clone();
+        longer.push(0);
+        assert!(check_result_message(&longer, &worker, &result).is_err());
     }
 
     #[test]

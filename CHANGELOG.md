@@ -5,6 +5,8 @@
 - New `escrow` tool for buyers on the manuspay.xyz marketplace: fund, assign, approve and refund a
   USDC job. The wallet builds the instructions itself, refuses a program that is not the reviewed
   build, and asks the human for every step, whatever the budget allows.
+- The `escrow` tool can also work: `sign_application` and `sign_result` sign a proposal and a result
+  submission for marketplace jobs. They cannot move funds.
 - The escrow tool accepts the program build that pays the worker when a buyer does not answer within
   three days of a submission.
 - Long approval prompts with non-ASCII text no longer panic when shortened.

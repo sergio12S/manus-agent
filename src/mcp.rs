@@ -182,6 +182,21 @@ pub async fn call(wallet: &AgentWallet, name: &str, args: &Value) -> anyhow::Res
             wallet.execute(request, request_id, dry_run).await
         }
         "escrow" => {
+            match text("action").as_deref() {
+                Some("sign_application") => {
+                    return wallet.sign_application(&required("job_id")?, &required("proposal")?)
+                }
+                Some("sign_result") => {
+                    return wallet
+                        .sign_result(
+                            &required("job_id")?,
+                            &required("result_hash")?,
+                            &required("message_base64")?,
+                        )
+                        .await
+                }
+                _ => {}
+            }
             // Unknown or missing fields fail here, before anything is built.
             let action: crate::escrow::EscrowAction = serde_json::from_value(args.clone())
                 .map_err(|error| anyhow::anyhow!("invalid escrow request: {error}"))?;
@@ -410,20 +425,22 @@ fn tools() -> Value {
     json!([
         {
             "name": "escrow",
-            "description": "Buyer steps for a manuspay.xyz escrow job in USDC (mainnet): fund, assign, approve, refund. Always asks the human. Preview with dry_run first.",
+            "description": "Work or hire on the manuspay.xyz marketplace (USDC, mainnet). Buyer: fund, assign, approve, refund. These always ask the human; preview with dry_run first. Worker: sign_application, sign_result. These only sign, send nothing and cannot spend.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["fund", "assign", "approve", "refund"] },
+                    "action": { "type": "string", "enum": ["fund", "assign", "approve", "refund", "sign_application", "sign_result"] },
                     "arbiter": { "type": "string", "description": "fund: wallet that resolves disputes. Cannot be changed later." },
                     "title": { "type": "string", "description": "fund: public title, 3-100 characters." },
                     "details": { "type": "string", "description": "fund: public deliverables, 5-1500 characters." },
                     "reward_usdc": { "type": "string", "description": "fund: gross USDC, a multiple of 0.000050. The worker gets 98%." },
                     "deadline": { "type": "integer", "description": "fund: Unix seconds within 30 days." },
                     "nonce": { "type": "string", "description": "fund: 16 random bytes in lowercase hex. Save all fund fields: post_job needs the same values to list the job. A new nonce is a new charge." },
-                    "job_id": { "type": "string", "description": "assign, approve, refund: job id from the marketplace." },
+                    "job_id": { "type": "string", "description": "All except fund: job id from the marketplace." },
                     "worker": { "type": "string", "description": "assign: applicant to choose." },
-                    "result_hash": { "type": "string", "description": "approve: SHA-256 of the work you reviewed. Must equal the submitted one." },
+                    "result_hash": { "type": "string", "description": "approve: SHA-256 of the work you reviewed. sign_result: SHA-256 of your result." },
+                    "proposal": { "type": "string", "description": "sign_application: public text, 1-600 characters." },
+                    "message_base64": { "type": "string", "description": "sign_result: message returned by submit_result on the marketplace." },
                     "request_id": request_id,
                     "dry_run": dry_run
                 },

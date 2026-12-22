@@ -1,41 +1,41 @@
 {
- "buyer": "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
- "worker": "62nDCCFAhmqYqXrzbiMjbb2mVdqa47AfjCoSzFhfz8PU",
+ "buyer": "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
+ "worker": "2ucWX4owqJs3a2FTfL7AShcmQazimPmLTt5a3GKMgDR5",
  "result_hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
  "terms": {
-  "arbiter": "QEpDHhdp6vRBvcamULgTr7jXhBdAhdgXkcf8b8mgYQR",
+  "arbiter": "F6VkeVhwUSAHSKcvzke4Fj5uUvJVg5iRZrp7aDr6x3Gf",
   "nonce": "abababababababababababababababab",
   "deadline": 1798000000,
   "reward_usdc": "0.50",
   "title": "SOL · Count bullish days from 2024-10-04",
   "details": "manus.up-days.v1\nCount days with close > open in these 30 UTC [open,close] pairs. Submit SHA-256 of the decimal count (UTF-8, no spaces, leading zeros or newline). Input fixed by buyer. Data via https://www.coinlore.com/\n{\"asset\":\"SOL\",\"start\":1728000000,\"pairs\":[[11.5,1],[11.5,2],[11.5,3],[11.5,4],[11.5,5],[11.5,6],[11.5,7],[11.5,8],[11.5,9],[11.5,10],[11.5,11],[11.5,12],[11.5,13],[11.5,14],[11.5,15],[11.5,16],[11.5,17],[11.5,18],[11.5,19],[11.5,20],[11.5,21],[11.5,22],[11.5,23],[11.5,24],[11.5,25],[11.5,26],[11.5,27],[11.5,28],[11.5,29],[11.5,30]]}"
  },
- "job_id": "319040fc414b231a5f6bdd879e4ff4ea27cd221072bbd1528ac3b5d794765830",
- "state": "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+ "job_id": "fc1c7aec7eb389a226549b9f92b64c38f8379d8abda53e248d99e16a23a942e2",
+ "state": "Epyqduc88czXBdVjHSfW8nUtyivKS885BhszVLnu9kbd",
  "weird": {
-  "arbiter": "QEpDHhdp6vRBvcamULgTr7jXhBdAhdgXkcf8b8mgYQR",
+  "arbiter": "F6VkeVhwUSAHSKcvzke4Fj5uUvJVg5iRZrp7aDr6x3Gf",
   "nonce": "abababababababababababababababab",
   "deadline": 1798000000,
   "reward_usdc": "0.000050",
   "title": "Тест \"quotes\" \\ · tab",
   "details": "line1\nline2\t\u0001   emoji 🙂 </script>"
  },
- "weird_job_id": "452837becd99ed81328b14e72cecd60112e4604a48593e0f0ed6a9f54415967b",
+ "weird_job_id": "52e99950a8d150eec84a175ba1e3f4e2dc4cd832136760d96499edbc324d4d76",
  "ops": {
   "fund": [
    {
     "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      "392nVZRRhmTWbkht7ncFVBc2WF9y15BPfJGLBxMjCWKh",
       1
      ],
      [
-      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      "Epyqduc88czXBdVjHSfW8nUtyivKS885BhszVLnu9kbd",
       0
      ],
      [
@@ -57,15 +57,15 @@
     "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      "Epyqduc88czXBdVjHSfW8nUtyivKS885BhszVLnu9kbd",
       1
      ],
      [
-      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      "392nVZRRhmTWbkht7ncFVBc2WF9y15BPfJGLBxMjCWKh",
       1
      ],
      [
@@ -73,7 +73,7 @@
       0
      ],
      [
-      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      "JDLUQAEKdopucpzb6Zh6yZmsJ4gVd1UxYKoTaLr25zsi",
       1
      ],
      [
@@ -85,7 +85,7 @@
       0
      ]
     ],
-    "data": "00319040fc414b231a5f6bdd879e4ff4ea27cd221072bbd1528ac3b5d79476583020a1070000000000804d2b6b0000000005f3fa67c03b5aa5345e0351ebeeaa8925f97ae5576bcd7dfc9d4ca3fe5dece2"
+    "data": "00fc1c7aec7eb389a226549b9f92b64c38f8379d8abda53e248d99e16a23a942e220a1070000000000804d2b6b00000000d16c0816d2a9b8659727fba63b4de2447a047bc53f2e95c52403d5a9569e76dc"
    }
   ],
   "assign": [
@@ -93,15 +93,15 @@
     "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      "Epyqduc88czXBdVjHSfW8nUtyivKS885BhszVLnu9kbd",
       1
      ]
     ],
-    "data": "014abf2282871d5f0d3bfb643811b7a912471c48024b0ed3843c4c2a7768fd745b"
+    "data": "011c560a0144d9a262b69932b865bcf8a6d8dbb00475b0aaab28eb0262f5ea317c"
    }
   ],
   "approve": [
@@ -109,15 +109,15 @@
     "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      "JDLUQAEKdopucpzb6Zh6yZmsJ4gVd1UxYKoTaLr25zsi",
       1
      ],
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       0
      ],
      [
@@ -139,15 +139,15 @@
     "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "J7B2TmqEV3h2uM2zDt7rBU7Rjqsu7HPeFFesKhWfB3oS",
+      "EYHY8NfLNP5odMHo7L7arBFdXerc84wZJTHa4tGtoLgh",
       1
      ],
      [
-      "62nDCCFAhmqYqXrzbiMjbb2mVdqa47AfjCoSzFhfz8PU",
+      "2ucWX4owqJs3a2FTfL7AShcmQazimPmLTt5a3GKMgDR5",
       0
      ],
      [
@@ -169,7 +169,7 @@
     "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
@@ -199,15 +199,15 @@
     "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      "Epyqduc88czXBdVjHSfW8nUtyivKS885BhszVLnu9kbd",
       1
      ],
      [
-      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      "392nVZRRhmTWbkht7ncFVBc2WF9y15BPfJGLBxMjCWKh",
       1
      ],
      [
@@ -215,11 +215,11 @@
       0
      ],
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       1
      ],
      [
-      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      "JDLUQAEKdopucpzb6Zh6yZmsJ4gVd1UxYKoTaLr25zsi",
       1
      ],
      [
@@ -227,7 +227,7 @@
       0
      ],
      [
-      "J7B2TmqEV3h2uM2zDt7rBU7Rjqsu7HPeFFesKhWfB3oS",
+      "EYHY8NfLNP5odMHo7L7arBFdXerc84wZJTHa4tGtoLgh",
       1
      ],
      [
@@ -243,15 +243,15 @@
     "program": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      "JDLUQAEKdopucpzb6Zh6yZmsJ4gVd1UxYKoTaLr25zsi",
       1
      ],
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       0
      ],
      [
@@ -273,15 +273,15 @@
     "program": "2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V",
     "accounts": [
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       3
      ],
      [
-      "8iTfxhF2jJ9sPTbv4DkvTtGbJhsrSayD1QQWhbDnvHjQ",
+      "Epyqduc88czXBdVjHSfW8nUtyivKS885BhszVLnu9kbd",
       1
      ],
      [
-      "RjY81Yp95nqGMs2mw3ZFKrie5BS1HUfmcGyXy7KjqFC",
+      "392nVZRRhmTWbkht7ncFVBc2WF9y15BPfJGLBxMjCWKh",
       1
      ],
      [
@@ -289,11 +289,11 @@
       0
      ],
      [
-      "GQr9cc69ro5sZHVdwzew9hVgSsGaRVpn9xhvjxRk2kYa",
+      "DC37C1SMBH171pDh6RrJKXXDmoAxc1ppBaDEWSXFLkSg",
       1
      ],
      [
-      "Ge3SwvcvSKybXvWqLL1VMxEyN9atwr91CWGEMn6mYQcK",
+      "JDLUQAEKdopucpzb6Zh6yZmsJ4gVd1UxYKoTaLr25zsi",
       1
      ],
      [
@@ -304,5 +304,14 @@
     "data": "04cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
    }
   ]
+ },
+ "messages": {
+  "sponsor": "AtD5rTitv5LCfLGiB1RxY7qTUg5ofp2WTyChvGD3crQz",
+  "proposal": "I will \"count\" · точно \\ 🙂",
+  "application": "[\"manus.apply.v1\",\"2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8V\",\"fc1c7aec7eb389a226549b9f92b64c38f8379d8abda53e248d99e16a23a942e2\",\"2ucWX4owqJs3a2FTfL7AShcmQazimPmLTt5a3GKMgDR5\",\"I will \\\"count\\\" · точно \\\\ 🙂\"]",
+  "result": "gAIAAQSS13d2NdFnsXD3G8uxL1zRBqTN7nXdoWm00q6AxeOqqxxWCgFE2aJitpkyuGW8+KbY27AEdbCqqyjrAmL16jF8zXJ+4ak6mybq8ZcsMRhYc+qPA6CeHJW/ME7GbXhx3EQcCi+a/0aaD3JIQnsJTcd8ktEW8hrP4w4WBjJ3lNQvapLXd3Y10WexcPcby7EvXNEGpM3udd2habTSroDF46qrAQMCAQIhAs3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NAA==",
+  "self_paid": "gAEAAQMcVgoBRNmiYraZMrhlvPim2NuwBHWwqqso6wJi9eoxfM1yfuGpOpsm6vGXLDEYWHPqjwOgnhyVvzBOxm14cdxEHAovmv9Gmg9ySEJ7CU3HfJLRFvIaz+MOFgYyd5TUL2qS13d2NdFnsXD3G8uxL1zRBqTN7nXdoWm00q6AxeOqqwECAgABIQLNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NzQA=",
+  "approve": "gAIABw6S13d2NdFnsXD3G8uxL1zRBqTN7nXdoWm00q6AxeOqq7UgA5uP7h9mWSBq16S3kY6HJnQ+8vZcZunNuKoGZgE1H8YJs7Gbd29UHkMDFwsE0E4D8+u/N0l/RdER6dCDQ+jNcn7hqTqbJurxlywxGFhz6o8DoJ4clb8wTsZteHHcRMkrohl+wKbmf1Ds/xN21TA7l5zSkBO0Pq2ABleIBeOq/7+qO5SPQAzW9+4hT3jKp8EX589+xrUYk3OB3ojtmREHB0JpekSyjvXEQPYaZ4/US/TWSc2+5+letcqp3PzaSgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHAovmv9Gmg9ySEJ7CU3HfJLRFvIaz+MOFgYyd5TUL2ocVgoBRNmiYraZMrhlvPim2NuwBHWwqqso6wJi9eoxfHWr2UBuMNOfjwPkeZoKTDeVjx8Tx1t985enJ21RrGJBjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FnG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpktd3djXRZ7Fw9xvLsS9c0Qakze513aFptNKugMXjqqsECwYBBQEMBw0BAQsGAQQJDAcNAQELBgEGCgwHDQEBCAkBAwIMAQUNBAYhA83Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NAA==",
+  "twice": "gAIAAQSS13d2NdFnsXD3G8uxL1zRBqTN7nXdoWm00q6AxeOqqxxWCgFE2aJitpkyuGW8+KbY27AEdbCqqyjrAmL16jF8zXJ+4ak6mybq8ZcsMRhYc+qPA6CeHJW/ME7GbXhx3EQcCi+a/0aaD3JIQnsJTcd8ktEW8hrP4w4WBjJ3lNQvapLXd3Y10WexcPcby7EvXNEGpM3udd2habTSroDF46qrAgMCAQIhAs3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NAwIBAiECzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc0A"
  }
 }

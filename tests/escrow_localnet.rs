@@ -12,9 +12,10 @@ use solana_client::nonblocking::rpc_client::RpcClient;
 use solana_sdk::{
     commitment_config::CommitmentConfig,
     instruction::{AccountMeta, Instruction},
+    message::{v0, VersionedMessage},
     pubkey::Pubkey,
-    signature::{Keypair, Signer},
-    transaction::Transaction,
+    signature::{Keypair, Signature, Signer},
+    transaction::VersionedTransaction,
 };
 use spl_associated_token_account::get_associated_token_address as ata;
 use std::process::{Child, Command, Stdio};
@@ -86,6 +87,7 @@ async fn escrow_lifecycle_and_refund() {
     let dir = std::env::temp_dir().join(format!("manus-escrow-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     let (buyer, worker, arbiter) = (Keypair::new(), Keypair::new(), Keypair::new());
+    let sponsor = Keypair::new();
 
     let mut token = vec![0u8; 165];
     token[..32].copy_from_slice(USDC.as_ref());
@@ -124,7 +126,7 @@ async fn escrow_lifecycle_and_refund() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     assert!(ready, "validator did not start");
-    for key in [&buyer, &worker] {
+    for key in [&buyer, &sponsor] {
         let signature = rpc
             .request_airdrop(&key.pubkey(), 1_000_000_000)
             .await
@@ -191,24 +193,76 @@ async fn escrow_lifecycle_and_refund() {
     landed(&run(&wallet, assign).await);
 
     let result = [7u8; 32];
-    let mut data = vec![2];
-    data.extend_from_slice(&result);
-    let submit = Instruction {
-        program_id: PROGRAM,
-        accounts: vec![
-            AccountMeta::new(worker.pubkey(), true),
-            AccountMeta::new(escrow::receipt_address(&buyer_key, &job), false),
-        ],
-        data,
+    let result_hash = hex::encode(result);
+    // The worker is a second Manus wallet without any SOL. Another wallet pays the network fee,
+    // as the marketplace does.
+    let worker_wallet = AgentWallet::new(
+        connect(),
+        worker.insecure_clone(),
+        "mainnet-beta".into(),
+        Store::open(&dir.join("worker.db")).await.unwrap(),
+        human.clone(),
+        Gbrain::disabled(),
+    );
+    let signed = worker_wallet.sign_application(&job_id, "Ready").unwrap();
+    let signature: Signature = signed["signature"].as_str().unwrap().parse().unwrap();
+    let text = signed["message_utf8"].as_str().unwrap();
+    assert!(signature.verify(worker.pubkey().as_ref(), text.as_bytes()));
+
+    let receipt = escrow::receipt_address(&buyer_key, &job);
+    let submit = |who: &Pubkey, payer: &Pubkey, blockhash| {
+        let mut data = vec![2];
+        data.extend_from_slice(&result);
+        let instruction = Instruction {
+            program_id: PROGRAM,
+            accounts: vec![
+                AccountMeta::new(*who, true),
+                AccountMeta::new(receipt, false),
+            ],
+            data,
+        };
+        VersionedMessage::V0(
+            v0::Message::try_compile(payer, &[instruction], &[], blockhash).unwrap(),
+        )
     };
     let blockhash = rpc.get_latest_blockhash().await.unwrap();
-    let submit = Transaction::new_signed_with_payer(
-        &[submit],
-        Some(&worker.pubkey()),
-        &[&worker],
-        blockhash,
-    );
-    rpc.send_and_confirm_transaction(&submit).await.unwrap();
+    let message = submit(&worker.pubkey(), &sponsor.pubkey(), blockhash);
+    let encoded = B64.encode(message.serialize());
+    let sign = |wallet_job: String, hash: String, encoded: String| {
+        let worker_wallet = &worker_wallet;
+        async move {
+            worker_wallet
+                .sign_result(&wallet_job, &hash, &encoded)
+                .await
+        }
+    };
+    assert!(sign("ab".repeat(32), result_hash.clone(), encoded.clone())
+        .await
+        .is_err());
+    assert!(sign(job_id.clone(), "cd".repeat(32), encoded.clone())
+        .await
+        .is_err());
+    let own_fee = submit(&worker.pubkey(), &worker.pubkey(), blockhash);
+    assert!(sign(
+        job_id.clone(),
+        result_hash.clone(),
+        B64.encode(own_fee.serialize())
+    )
+    .await
+    .is_err());
+    let answer = sign(job_id.clone(), result_hash.clone(), encoded.clone())
+        .await
+        .unwrap();
+    let signature: Signature = answer["signature"].as_str().unwrap().parse().unwrap();
+    let transaction = VersionedTransaction {
+        signatures: vec![sponsor.sign_message(&message.serialize()), signature],
+        message,
+    };
+    rpc.send_and_confirm_transaction(&transaction)
+        .await
+        .unwrap();
+    // Already submitted, so there is nothing left to sign.
+    assert!(sign(job_id.clone(), result_hash, encoded).await.is_err());
 
     let approve = EscrowAction::Approve {
         job_id,

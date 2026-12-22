@@ -879,12 +879,58 @@ impl AgentWallet {
         })
     }
 
-    async fn prepare_escrow(&self, action: &EscrowAction) -> anyhow::Result<Prepared> {
+    /// Sign a public proposal for a marketplace job. Text only, so it cannot move funds.
+    pub fn sign_application(&self, job_id: &str, proposal: &str) -> anyhow::Result<Value> {
+        self.require_marketplace()?;
+        let message = escrow::application_message(job_id, &self.address(), proposal)?;
+        Ok(json!({
+            "job_id": job_id,
+            "worker": self.address().to_string(),
+            "proposal": proposal,
+            "message_utf8": message,
+            "signature": self.signer.sign_message(message.as_bytes()).to_string(),
+            "next": "Call apply_job on the marketplace with job_id, worker, proposal and signature. All of them become public.",
+        }))
+    }
+
+    /// Sign the message that submits a result while the marketplace pays the network fee.
+    pub async fn sign_result(
+        &self,
+        job_id: &str,
+        result_hash: &str,
+        message_base64: &str,
+    ) -> anyhow::Result<Value> {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        self.require_marketplace()?;
+        let wallet = self.address();
+        let id = escrow::parse_digest(job_id, "job_id")?;
+        let result = escrow::parse_digest(result_hash, "result_hash")?;
+        let bytes = B64
+            .decode(message_base64)
+            .map_err(|_| anyhow::anyhow!("message_base64 is not valid base64"))?;
+        let receipt = escrow::check_result_message(&bytes, &wallet, &result)?;
+        let now = chrono::Utc::now().timestamp().max(0) as u64;
+        escrow::load_assigned(&self.rpc, &receipt, &wallet, &id, now).await?;
+        Ok(json!({
+            "job_id": job_id,
+            "actor": wallet.to_string(),
+            "result_hash": result_hash,
+            "signature": self.signer.sign_message(&bytes).to_string(),
+            "next": "Call send_result on the marketplace with job_id, actor, result_hash and signature within a minute.",
+        }))
+    }
+
+    fn require_marketplace(&self) -> anyhow::Result<()> {
         if self.cluster != "mainnet-beta" {
             return Err(anyhow::anyhow!(
                 "marketplace escrow runs on mainnet-beta only"
             ));
         }
+        Ok(())
+    }
+
+    async fn prepare_escrow(&self, action: &EscrowAction) -> anyhow::Result<Prepared> {
+        self.require_marketplace()?;
         let wallet = self.address();
         let job_id = action.job_id(&wallet)?;
         let receipt = escrow::load(&self.rpc, &wallet, &job_id).await?;
