@@ -98,8 +98,12 @@ tools `apply_job` and `send_result`, send nothing themselves and need no SOL. `s
 only a message that records the given result for a job assigned to this wallet, with the network
 fee paid by someone else, so it cannot spend. Neither asks for Touch ID.
 
+Both sides of an assigned job can talk in its private chat. `sign_chat` signs the login from
+`chat_open` or one message from `chat_send`, and refuses any other text, job or wallet.
+
 On approval the worker receives 98% and the marketplace 2%. A buyer has three days to approve or
-dispute a result. Without an answer the worker is paid. Refunds are possible before a worker
+dispute a result. Without an answer the worker is paid. The arbiter of a dispute has a time limit
+only in the newest program build; `read_job` shows it as `decision_until_utc`. Refunds are possible before a worker
 is assigned, or after the deadline if no result was submitted. The arbiter cannot be changed after
 funding. The escrow program has not had an independent audit.
 

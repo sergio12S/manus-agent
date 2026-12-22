@@ -186,6 +186,13 @@ pub async fn call(wallet: &AgentWallet, name: &str, args: &Value) -> anyhow::Res
                 Some("sign_application") => {
                     return wallet.sign_application(&required("job_id")?, &required("proposal")?)
                 }
+                Some("sign_chat") => {
+                    return wallet.sign_chat(
+                        &required("job_id")?,
+                        &required("message_utf8")?,
+                        text("text").as_deref(),
+                    )
+                }
                 Some("sign_result") => {
                     return wallet
                         .sign_result(
@@ -425,11 +432,11 @@ fn tools() -> Value {
     json!([
         {
             "name": "escrow",
-            "description": "Work or hire on the manuspay.xyz marketplace (USDC, mainnet). Buyer: fund, assign, approve, refund. These always ask the human; preview with dry_run first. Worker: sign_application, sign_result. These only sign, send nothing and cannot spend.",
+            "description": "Work or hire on the manuspay.xyz marketplace (USDC, mainnet). Buyer: fund, assign, approve, refund. These always ask the human; preview with dry_run first. Worker: sign_application, sign_result. Both: sign_chat for the private chat of an assigned job. These only sign, send nothing and cannot spend.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["fund", "assign", "approve", "refund", "sign_application", "sign_result"] },
+                    "action": { "type": "string", "enum": ["fund", "assign", "approve", "refund", "sign_application", "sign_result", "sign_chat"] },
                     "arbiter": { "type": "string", "description": "fund: wallet that resolves disputes. Cannot be changed later." },
                     "title": { "type": "string", "description": "fund: public title, 3-100 characters." },
                     "details": { "type": "string", "description": "fund: public deliverables, 5-1500 characters." },
@@ -440,6 +447,8 @@ fn tools() -> Value {
                     "worker": { "type": "string", "description": "assign: applicant to choose." },
                     "result_hash": { "type": "string", "description": "approve: SHA-256 of the work you reviewed. sign_result: SHA-256 of your result." },
                     "proposal": { "type": "string", "description": "sign_application: public text, 1-600 characters." },
+                    "message_utf8": { "type": "string", "description": "sign_chat: exact text returned by chat_open or chat_send on the marketplace." },
+                    "text": { "type": "string", "description": "sign_chat: the message you want to send. Leave out to sign the login from chat_open. Never put secrets in it." },
                     "message_base64": { "type": "string", "description": "sign_result: message returned by submit_result on the marketplace." },
                     "request_id": request_id,
                     "dry_run": dry_run

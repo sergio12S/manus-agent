@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `escrow` can sign the login and the messages of the private job chat with `sign_chat`.
+- The escrow tool accepts the program build that gives the arbiter of a dispute 14 days, and reads
+  its new job status. Without a decision the worker is paid.
+
 ## 0.1.7 — 2026-12-22
 
 - New `escrow` tool for buyers on the manuspay.xyz marketplace: fund, assign, approve and refund a

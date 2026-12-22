@@ -26,10 +26,12 @@ pub const PROGRAM: Pubkey = pubkey!("2tTRbWRfbhropfzuLyjcjnqDeKeyw1jEXMTKYCS3UZ8
 pub const TREASURY: Pubkey = pubkey!("8vLghUcHrLQQqRLmQvBEy95sPT2F5Rh3J6BCYkiFquMi");
 pub const USDC: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 const LOADER: Pubkey = pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
-/// SHA-256 of the reviewed program builds. The second one limits the buyer's review to three days.
-const BUILDS: [&str; 2] = [
+/// SHA-256 of the reviewed program builds. The second one limits the buyer's review to three days,
+/// the third one gives the arbiter of a dispute 14 days.
+const BUILDS: [&str; 3] = [
     "5f379d96d2943b94fc337de997f2f5b80b069eab5af5672c967192563794ac3c",
     "2d09d0552db3506b53a1841ed941e43861a8dc3506a68e6ba40e0c6fe878d1e1",
+    "91e7fedec0b537cb23081e86ad35ad2cca8643e8d2b76b432442d4c579495470",
 ];
 const RECEIPT_LEN: usize = 177;
 const MAX_DEADLINE_SECS: u64 = 30 * 86_400;
@@ -213,7 +215,8 @@ impl Receipt {
             // 7 is a submitted result whose review has a time limit. The deadline field then
             // holds the end of the review, which matters only for assigned jobs here.
             3 | 7 => Status::Submitted,
-            4 => Status::Disputed,
+            // 8 is a dispute in which the arbiter has a time limit.
+            4 | 8 => Status::Disputed,
             5 => Status::Paid,
             6 => Status::Refunded,
             other => return Err(anyhow::anyhow!("unknown job status {other}")),
@@ -511,6 +514,51 @@ pub fn application_message(
     ))?)
 }
 
+/// Accept only the two texts of the private job chat: a login of this wallet for at most a day, or
+/// one message that says exactly `text`. Both are JSON arrays, so they cannot be a transaction.
+pub fn check_chat_message(
+    message: &str,
+    wallet: &Pubkey,
+    job_id: &str,
+    text: Option<&str>,
+    now: u64,
+) -> anyhow::Result<()> {
+    parse_digest(job_id, "job_id")?;
+    let wallet = wallet.to_string();
+    let program = PROGRAM.to_string();
+    let fields: Vec<serde_json::Value> = serde_json::from_str(message).unwrap_or_default();
+    let is = |index: usize, value: &str| fields.get(index).and_then(|f| f.as_str()) == Some(value);
+    let common = is(1, &program) && is(2, job_id) && is(3, &wallet);
+    // Rebuilding the text refuses any other spelling of the same values.
+    let exact = common && serde_json::to_string(&fields)? == message;
+    let valid = match text {
+        None => {
+            fields.len() == 6
+                && is(0, "manus.chat.login.v1")
+                && is(4, &wallet)
+                && fields[5]
+                    .as_u64()
+                    .is_some_and(|until| until > now && until <= now + 86_400 + 300)
+        }
+        Some(text) => {
+            fields.len() == 7
+                && is(0, "manus.chat.v1")
+                && fields[4]
+                    .as_str()
+                    .is_some_and(|previous| parse_digest(previous, "prev").is_ok())
+                && fields[5].as_u64().is_some_and(|at| at.abs_diff(now) <= 300)
+                && is(6, text)
+        }
+    };
+    if exact && valid {
+        Ok(())
+    } else {
+        Err(anyhow::anyhow!(
+            "this is not the chat text of this job and wallet; refusing to sign"
+        ))
+    }
+}
+
 /// Accept only a message that records `result` for a job, paid for by someone else.
 /// Returns the receipt account it writes to.
 pub fn check_result_message(
@@ -749,6 +797,40 @@ mod tests {
     }
 
     #[test]
+    fn chat_signatures_cover_only_this_wallet_job_and_text() {
+        let wallet = Pubkey::new_unique();
+        let (job, now) = ("ab".repeat(32), 1_800_000_000u64);
+        let login = |until: u64, key: &Pubkey| {
+            format!(r#"["manus.chat.login.v1","{PROGRAM}","{job}","{wallet}","{key}",{until}]"#)
+        };
+        let check = |message: &str, text| check_chat_message(message, &wallet, &job, text, now);
+        assert!(check(&login(now + 86_400, &wallet), None).is_ok());
+        assert!(check(&login(now + 90_000, &wallet), None).is_err());
+        assert!(check(&login(now, &wallet), None).is_err());
+        assert!(check(&login(now + 60, &Pubkey::new_unique()), None).is_err());
+        assert!(check(&login(now + 60, &wallet), Some("Hi")).is_err());
+
+        // JSON.stringify leaves non-ASCII text as it is and escapes only quotes and controls.
+        let text = "Привет, \"done\"\n\u{2028}🙂";
+        let previous = "0".repeat(64);
+        let body = format!(
+            "[\"manus.chat.v1\",\"{PROGRAM}\",\"{job}\",\"{wallet}\",\"{previous}\",{now},\"Привет, \\\"done\\\"\\n\u{2028}🙂\"]"
+        );
+        assert!(check(&body, Some(text)).is_ok());
+        assert!(check(&body, Some("Something else")).is_err());
+        assert!(check(&body, None).is_err());
+        assert!(check(&body.replace("\",\"", "\", \""), Some(text)).is_err());
+        let stranger = Pubkey::new_unique();
+        assert!(check_chat_message(&body, &stranger, &job, Some(text), now).is_err());
+        assert!(check_chat_message(&body, &wallet, &"cd".repeat(32), Some(text), now).is_err());
+        assert!(check_chat_message(&body, &wallet, &job, Some(text), now + 301).is_err());
+        for other in ["", "[]", "{}", "manus.chat.v1", r#"["manus.apply.v1"]"#] {
+            assert!(check(other, None).is_err());
+            assert!(check(other, Some("")).is_err());
+        }
+    }
+
+    #[test]
     fn a_worker_signs_only_the_exact_application_and_result() {
         use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
         let v = vectors();
@@ -831,6 +913,8 @@ mod tests {
         data[0] = 7;
         assert_eq!(Receipt::parse(&data).unwrap().status, Status::Submitted);
         data[0] = 8;
+        assert_eq!(Receipt::parse(&data).unwrap().status, Status::Disputed);
+        data[0] = 9;
         assert!(Receipt::parse(&data).is_err());
         data[0] = 0;
         assert!(Receipt::parse(&data).is_err());

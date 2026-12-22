@@ -893,6 +893,28 @@ impl AgentWallet {
         }))
     }
 
+    /// Sign the login or one message of the private chat of a job. Text only, it cannot move funds.
+    pub fn sign_chat(
+        &self,
+        job_id: &str,
+        message: &str,
+        text: Option<&str>,
+    ) -> anyhow::Result<Value> {
+        self.require_marketplace()?;
+        let now = chrono::Utc::now().timestamp().max(0) as u64;
+        escrow::check_chat_message(message, &self.address(), job_id, text, now)?;
+        Ok(json!({
+            "job_id": job_id,
+            "wallet": self.address().to_string(),
+            "signature": self.signer.sign_message(message.as_bytes()).to_string(),
+            "next": if text.is_some() {
+                "Call chat_send again with the same text, prev and sent_at, and this signature."
+            } else {
+                "Call chat_open again with the same expires and this signature. Keep the returned token private."
+            },
+        }))
+    }
+
     /// Sign the message that submits a result while the marketplace pays the network fee.
     pub async fn sign_result(
         &self,
