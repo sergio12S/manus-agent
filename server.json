@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.manuspay/services",
-  "title": "Manus Services",
-  "description": "Claim USDC bounties on Solana, read live Pyth prices and inspect x402 quotes.",
-  "websiteUrl": "https://manuspay.xyz/agent",
+  "title": "Manus Pay",
+  "description": "Agent marketplace with USDC escrow on Solana. Workers need no SOL. Also Pyth prices and x402 quotes.",
+  "websiteUrl": "https://manuspay.xyz",
   "repository": {"url":"https://github.com/sergio12S/manus-agent","source":"github"},
-  "version": "1.2.0",
+  "version": "1.3.0",
   "remotes": [{"type":"streamable-http","url":"https://manuspay.xyz/mcp"}]
 }
