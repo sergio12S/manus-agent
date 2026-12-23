@@ -4,6 +4,7 @@
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use manus_agent_wallet::approval::{ApprovalOutcome, Approver};
+use manus_agent_wallet::budget::Limits;
 use manus_agent_wallet::engine::{AgentWallet, Request};
 use manus_agent_wallet::escrow::{self, EscrowAction, Terms, PROGRAM, TREASURY, USDC};
 use manus_agent_wallet::{gbrain::Gbrain, store::Store};
@@ -210,7 +211,7 @@ async fn escrow_lifecycle_and_refund() {
     assert!(signature.verify(worker.pubkey().as_ref(), text.as_bytes()));
 
     let receipt = escrow::receipt_address(&buyer_key, &job);
-    let submit = |who: &Pubkey, payer: &Pubkey, blockhash| {
+    let submit_to = |receipt: Pubkey, who: &Pubkey, payer: &Pubkey, blockhash| {
         let mut data = vec![2];
         data.extend_from_slice(&result);
         let instruction = Instruction {
@@ -225,6 +226,8 @@ async fn escrow_lifecycle_and_refund() {
             v0::Message::try_compile(payer, &[instruction], &[], blockhash).unwrap(),
         )
     };
+    let submit =
+        |who: &Pubkey, payer: &Pubkey, blockhash| submit_to(receipt, who, payer, blockhash);
     let blockhash = rpc.get_latest_blockhash().await.unwrap();
     let message = submit(&worker.pubkey(), &sponsor.pubkey(), blockhash);
     let encoded = B64.encode(message.serialize());
@@ -281,6 +284,72 @@ async fn escrow_lifecycle_and_refund() {
     assert_eq!(usdc(&rpc, &buyer_key).await, 500_000);
     // One prompt per attempt: declined, fund, assign, approve, fund, refund.
     assert_eq!(human.prompts.lock().unwrap().len(), 6);
+
+    // The human allows hiring once. The prompt states the real limits, whatever the agent writes.
+    // One USDC was already locked today, so 1.30 per day leaves room for one more job of 0.25.
+    let hiring = |per_op, daily| {
+        let wallet = &wallet;
+        async move {
+            let mut budget = wallet.budget().await.unwrap();
+            budget.hire_usdc = Some(Limits { per_op, daily });
+            wallet.change_budget(budget, "just a formality").await
+        }
+    };
+    hiring(250_000, 1_300_000).await.unwrap();
+    let prompt = human.prompts.lock().unwrap()[6].clone();
+    assert!(
+        prompt.contains("0.25 USDC per job") && prompt.contains("1.3 per day"),
+        "{prompt}"
+    );
+    // From here on the human refuses everything, and is not even asked inside the budget.
+    *human.allow.lock().unwrap() = false;
+    let small = |nonce: &str| Terms {
+        reward_usdc: "0.25".into(),
+        ..terms(nonce)
+    };
+    let hire = EscrowAction::Fund(small("ef"));
+    let job = hire.job_id(&buyer_key).unwrap();
+    let job_id = hex::encode(job);
+    landed(&run(&wallet, hire).await);
+    let assign = EscrowAction::Assign {
+        job_id: job_id.clone(),
+        worker: worker.pubkey().to_string(),
+    };
+    landed(&run(&wallet, assign).await);
+    let blockhash = rpc.get_latest_blockhash().await.unwrap();
+    let receipt = escrow::receipt_address(&buyer_key, &job);
+    let message = submit_to(receipt, &worker.pubkey(), &sponsor.pubkey(), blockhash);
+    let transaction = VersionedTransaction {
+        signatures: vec![
+            sponsor.sign_message(&message.serialize()),
+            worker.sign_message(&message.serialize()),
+        ],
+        message,
+    };
+    rpc.send_and_confirm_transaction(&transaction)
+        .await
+        .unwrap();
+    // A wrong hash is refused even inside the budget.
+    let approve = |result_hash: String| EscrowAction::Approve {
+        job_id: job_id.clone(),
+        result_hash,
+    };
+    assert!(wallet
+        .execute(Request::Escrow(approve("cd".repeat(32))), None, false)
+        .await
+        .is_err());
+    landed(&run(&wallet, approve(hex::encode(result))).await);
+    assert_eq!(usdc(&rpc, &worker.pubkey()).await, 735_000);
+    assert_eq!(human.prompts.lock().unwrap().len(), 7, "nobody was asked");
+
+    // The day is full, and the agent cannot make its own budget larger.
+    let refused = run(&wallet, EscrowAction::Fund(small("12"))).await;
+    assert_eq!(refused["status"], "denied");
+    assert!(human.prompts.lock().unwrap()[7].contains("per day"));
+    let _ = hiring(250_000, 9_000_000).await;
+    let kept = wallet.budget().await.unwrap().hire_usdc.unwrap();
+    assert_eq!((kept.per_op, kept.daily), (250_000, 1_300_000));
+    assert_eq!(usdc(&rpc, &buyer_key).await, 250_000);
     drop(_validator);
     let _ = std::fs::remove_dir_all(&dir);
 }

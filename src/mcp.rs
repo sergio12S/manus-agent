@@ -339,6 +339,22 @@ async fn apply_budget_changes(wallet: &AgentWallet, args: &Value) -> anyhow::Res
     if args["convert_sol"].is_object() {
         budget.convert_sol = limits(&args["convert_sol"], 9, budget.convert_sol)?;
     }
+    match &args["hire_usdc"] {
+        Value::Object(_) => {
+            let current = budget.hire_usdc.unwrap_or(Limits {
+                per_op: 0,
+                daily: 0,
+            });
+            budget.hire_usdc = Some(limits(&args["hire_usdc"], 6, current)?);
+        }
+        Value::Bool(false) => budget.hire_usdc = None,
+        Value::Null => {}
+        _ => {
+            return Err(anyhow::anyhow!(
+                "hire_usdc must be limits, or false to switch it off"
+            ))
+        }
+    }
     if let Some(tokens) = args["token_limits"].as_array() {
         for entry in tokens {
             let token = entry["token"]
@@ -432,7 +448,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "escrow",
-            "description": "Work or hire on the manuspay.xyz marketplace (USDC, mainnet). Buyer: fund, assign, approve, refund. These always ask the human; preview with dry_run first. Worker: sign_application, sign_result. Both: sign_chat for the private chat of an assigned job. These only sign, send nothing and cannot spend.",
+            "description": "Work or hire on the manuspay.xyz marketplace (USDC, mainnet). Buyer: fund, assign, approve, refund. They ask the human unless a hiring budget covers the job (change_budget, hire_usdc); preview with dry_run first. Check the work before approve: it pays the worker for good. Worker: sign_application, sign_result. Both: sign_chat for the private chat of an assigned job. These only sign, send nothing and cannot spend.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -693,6 +709,7 @@ fn tools() -> Value {
                     "reason": { "type": "string" },
                     "send_sol": limits,
                     "convert_sol": limits,
+                    "hire_usdc": { "description": "Marketplace jobs you may fund, assign, approve and refund without asking: {per_op, daily} in USDC. false switches it off.", "anyOf": [limits, { "type": "boolean", "enum": [false] }] },
                     "token_limits": {
                         "type": "array",
                         "items": {

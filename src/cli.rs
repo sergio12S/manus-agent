@@ -74,6 +74,12 @@ pub enum AgentAction {
         /// Daily realized-loss circuit breaker in SOL (0 to disable)
         #[arg(long)]
         max_daily_loss_sol: Option<String>,
+        /// USDC per marketplace job the agent may hire for on its own (0 switches hiring off)
+        #[arg(long)]
+        hire_per_job: Option<String>,
+        /// USDC per 24h the agent may lock in marketplace jobs on its own
+        #[arg(long)]
+        hire_daily: Option<String>,
     },
     /// Get a live swap quote, price impact, token safety report, budget decision, and optional Kelly sizing
     Quote {
@@ -266,6 +272,8 @@ pub async fn run(name: &str, action: &AgentAction) -> anyhow::Result<()> {
             require_allowed_tokens,
             swap_cooldown_secs,
             max_daily_loss_sol,
+            hire_per_job,
+            hire_daily,
         } => {
             let wallet = agent_wallet::open(name).await?;
             let mut budget = wallet.budget().await?;
@@ -279,6 +287,19 @@ pub async fn run(name: &str, action: &AgentAction) -> anyhow::Result<()> {
             budget.send_sol.daily = sol(send_daily, budget.send_sol.daily)?;
             budget.convert_sol.per_op = sol(convert_per_op, budget.convert_sol.per_op)?;
             budget.convert_sol.daily = sol(convert_daily, budget.convert_sol.daily)?;
+            if hire_per_job.as_deref().map(str::trim) == Some("0") {
+                budget.hire_usdc = None;
+            } else if hire_per_job.is_some() || hire_daily.is_some() {
+                let set = |value: &Option<String>, current: Option<u64>, flag: &str| match value {
+                    Some(text) => parse_units(text, 6),
+                    None => current.ok_or_else(|| anyhow::anyhow!("also set {flag}")),
+                };
+                let current = budget.hire_usdc;
+                budget.hire_usdc = Some(agent_wallet::budget::Limits {
+                    per_op: set(hire_per_job, current.map(|l| l.per_op), "--hire-per-job")?,
+                    daily: set(hire_daily, current.map(|l| l.daily), "--hire-daily")?,
+                });
+            }
             for recipient in trust {
                 solana_sdk::pubkey::Pubkey::try_from(recipient.as_str())
                     .map_err(|_| anyhow::anyhow!("'{recipient}' is not a Solana address"))?;

@@ -39,7 +39,6 @@ const TOKEN_SEND_SOL_ALLOWANCE: u64 = 3_000_000;
 const SWAP_SOL_ALLOWANCE: u64 = 5_000_000;
 /// Fee plus rent for the job receipt, the escrow vault or a missing token account.
 const ESCROW_SOL_ALLOWANCE: u64 = 7_000_000;
-const ESCROW_REASON: &str = "escrow always needs your approval";
 const MAX_PRICE_IMPACT_PCT: f64 = 2.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -87,7 +86,7 @@ pub enum Request {
         #[serde(default)]
         description: Option<String>,
     },
-    /// Buyer step of a marketplace escrow job. Always asks the human.
+    /// Buyer step of a marketplace escrow job. Asks the human unless a hiring budget covers it.
     Escrow(EscrowAction),
 }
 
@@ -742,7 +741,7 @@ impl AgentWallet {
                 self.prepare_conversion(JITO_SOL_MINT, "SOL", amount, None, budget, "Unstake")
                     .await
             }
-            Request::Escrow(action) => self.prepare_escrow(action).await,
+            Request::Escrow(action) => self.prepare_escrow(action, budget).await,
         }
     }
 
@@ -951,7 +950,11 @@ impl AgentWallet {
         Ok(())
     }
 
-    async fn prepare_escrow(&self, action: &EscrowAction) -> anyhow::Result<Prepared> {
+    async fn prepare_escrow(
+        &self,
+        action: &EscrowAction,
+        budget: &Budget,
+    ) -> anyhow::Result<Prepared> {
         self.require_marketplace()?;
         let wallet = self.address();
         let job_id = action.job_id(&wallet)?;
@@ -968,7 +971,11 @@ impl AgentWallet {
                 moves: plan.moves,
                 counterparty: plan.counterparty,
             },
-            extra_reasons: vec![ESCROW_REASON.to_string()],
+            extra_reasons: budget.hire_reasons(
+                plan.amount,
+                matches!(action, EscrowAction::Fund(_)),
+                self.store.hired_last_day().await?,
+            ),
             trust_after_approval: None,
             tag: None,
         })
@@ -2327,8 +2334,17 @@ impl AgentWallet {
         }
         let mut approved_by = "not required (budget only tightened)".to_string();
         if !current.permits_without_approval(&proposed) {
+            // `why` comes from the agent, so the limits themselves are stated by the wallet.
+            let hiring = match &proposed.hire_usdc {
+                Some(limits) if current.widens_hiring(&proposed) => format!(
+                    "Without asking you, the agent may hire for {} USDC per job and {} per day, and pay for the work. ",
+                    format_units(limits.per_op, 6),
+                    format_units(limits.daily, 6)
+                ),
+                _ => String::new(),
+            };
             let reason = format!(
-                "Manus: raise the agent wallet budget. {}",
+                "Manus: raise the agent wallet budget. {hiring}{}",
                 why.chars().take(120).collect::<String>()
             );
             self.gbrain.emit(
@@ -2673,6 +2689,7 @@ pub fn budget_view(
         "require_allowed_tokens": budget.require_allowed_tokens,
         "swap_cooldown_secs": budget.swap_cooldown_secs,
         "max_daily_loss_sol": format_units(budget.max_daily_loss_sol, 9),
+        "hire_usdc": budget.hire_usdc.as_ref().map(|l| limits(l, 6)),
     })
 }
 
@@ -2819,7 +2836,7 @@ mod tests {
     fn long_approval_text_keeps_whole_characters() {
         for pad in 0..4 {
             let summary = format!("{}{}", "x".repeat(pad), "·🙂".repeat(80));
-            assert!(approval_reason(&summary, &[ESCROW_REASON.into()]).len() <= 240);
+            assert!(approval_reason(&summary, &["escrow needs your approval".into()]).len() <= 240);
         }
     }
 

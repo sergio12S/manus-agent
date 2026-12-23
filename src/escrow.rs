@@ -247,6 +247,8 @@ pub struct Plan {
     pub moves: Moves,
     /// Escrow account when funding, the worker when assigning or paying.
     pub counterparty: Option<Pubkey>,
+    /// The full reward of the job, in USDC base units.
+    pub amount: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -362,6 +364,7 @@ pub fn plan(
             ),
             moves: Moves::Out(offered.amount),
             counterparty: Some(receipt_address(buyer, &job_id)),
+            amount: offered.amount,
         });
     }
 
@@ -389,6 +392,7 @@ pub fn plan(
                 summary: format!("Assign escrow job {id} ({amount} USDC) to {worker}"),
                 moves: Moves::Nothing,
                 counterparty: Some(worker),
+                amount: receipt.amount,
             })
         }
         EscrowAction::Approve { result_hash, .. } => {
@@ -412,6 +416,7 @@ pub fn plan(
                 ),
                 moves: Moves::Nothing,
                 counterparty: Some(receipt.worker),
+                amount: receipt.amount,
             })
         }
         EscrowAction::Refund { .. } => {
@@ -428,6 +433,7 @@ pub fn plan(
                 summary: format!("Refund escrow job {id}: {amount} USDC back to this wallet"),
                 moves: Moves::Back(receipt.amount),
                 counterparty: None,
+                amount: receipt.amount,
             })
         }
     }

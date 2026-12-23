@@ -62,6 +62,10 @@ pub struct Budget {
     /// exceeds this threshold, new non-exit conversions require human approval.
     #[serde(default)]
     pub max_daily_loss_sol: u64,
+    /// USDC the agent may lock in marketplace jobs on its own, in base units. Inside it the agent
+    /// also assigns, approves and refunds. `None`: every marketplace step asks the human.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hire_usdc: Option<Limits>,
 }
 
 impl Budget {
@@ -97,7 +101,43 @@ impl Budget {
             require_allowed_tokens: false,
             swap_cooldown_secs: 0,
             max_daily_loss_sol: 0,
+            hire_usdc: None,
         }
+    }
+
+    /// True when `proposed` lets the agent hire for more than this budget does.
+    pub fn widens_hiring(&self, proposed: &Budget) -> bool {
+        match (&self.hire_usdc, &proposed.hire_usdc) {
+            (_, None) => false,
+            (None, Some(_)) => true,
+            (Some(current), Some(proposed)) => !current.covers(proposed),
+        }
+    }
+
+    /// Why a marketplace step for a job of `amount` needs the human. Empty when it does not.
+    /// `locks` is true only for funding. The other steps move money that is locked already, so
+    /// they count against the size of a job but not against the day.
+    pub fn hire_reasons(&self, amount: u64, locks: bool, hired_today: u64) -> Vec<String> {
+        let Some(limits) = &self.hire_usdc else {
+            return vec!["escrow needs your approval, there is no hiring budget".to_string()];
+        };
+        let mut reasons = Vec::new();
+        if amount > limits.per_op {
+            reasons.push(format!(
+                "a job of {} USDC is above the hiring limit of {} per job",
+                format_units(amount, 6),
+                format_units(limits.per_op, 6)
+            ));
+        }
+        let projected = hired_today.saturating_add(amount);
+        if locks && projected > limits.daily {
+            reasons.push(format!(
+                "{} USDC hired today would exceed the hiring limit of {} per day",
+                format_units(projected, 6),
+                format_units(limits.daily, 6)
+            ));
+        }
+        reasons
     }
 
     /// True when `proposed` grants no permission this budget does not already grant.
@@ -115,6 +155,7 @@ impl Budget {
             || (self.require_allowed_tokens && !proposed.require_allowed_tokens)
             || proposed.swap_cooldown_secs < self.swap_cooldown_secs
             || loss_limit_widened
+            || self.widens_hiring(proposed)
         {
             return false;
         }
@@ -403,6 +444,48 @@ mod tests {
         let mut with_allowed_mint = with_cooldown.clone();
         with_allowed_mint.allowed_tokens.push("SOL".into());
         assert!(!with_cooldown.permits_without_approval(&with_allowed_mint));
+    }
+
+    #[test]
+    fn hiring_is_off_until_a_human_sets_a_budget_and_stays_inside_it() {
+        let off = Budget::default_for_cluster("mainnet-beta");
+        assert_eq!(off.hire_reasons(1, true, 0).len(), 1);
+        assert_eq!(off.hire_reasons(1, false, 0).len(), 1);
+
+        let mut on = off.clone();
+        on.hire_usdc = Some(Limits {
+            per_op: 1_000_000,
+            daily: 2_000_000,
+        });
+        assert!(!off.permits_without_approval(&on));
+        assert!(on.permits_without_approval(&off));
+        assert!(on.hire_reasons(1_000_000, true, 1_000_000).is_empty());
+        assert_eq!(on.hire_reasons(1_000_001, true, 0).len(), 1);
+        assert_eq!(on.hire_reasons(1_000_000, true, 1_000_001).len(), 1);
+        assert_eq!(on.hire_reasons(1_500_000, true, 1_000_000).len(), 2);
+        // Paying for a job that was funded inside the budget still works on a full day.
+        assert!(on.hire_reasons(1_000_000, false, 2_000_000).is_empty());
+        // A large job that a human funded is not released by the agent alone.
+        assert_eq!(on.hire_reasons(50_000_000, false, 0).len(), 1);
+        assert!(on.hire_reasons(1, true, u64::MAX).len() == 1);
+
+        for (per_op, daily) in [(1_000_001, 2_000_000), (1_000_000, 2_000_001)] {
+            let mut wider = on.clone();
+            wider.hire_usdc = Some(Limits { per_op, daily });
+            assert!(!on.permits_without_approval(&wider));
+            assert!(wider.permits_without_approval(&on));
+        }
+    }
+
+    #[test]
+    fn budgets_saved_by_older_versions_keep_asking_about_every_job() {
+        let budget = Budget::default_for_cluster("mainnet-beta");
+        let saved = serde_json::to_string(&budget).unwrap();
+        assert!(!saved.contains("hire_usdc"));
+        assert_eq!(
+            serde_json::from_str::<Budget>(&saved).unwrap().hire_usdc,
+            None
+        );
     }
 
     #[test]

@@ -103,8 +103,19 @@ against Solana RPC using the `verify` MCP tool or `manus agent verify <target>`.
 The `escrow` MCP tool lets an agent hire or work on [manuspay.xyz](https://manuspay.xyz), in
 mainnet USDC. A buyer uses `fund`, `assign`, `approve` and `refund`. The wallet builds each transaction itself,
 refuses an escrow program that differs from the reviewed build, and asks for Touch ID at every
-step. Preview with `dry_run`. Save all `fund` fields: after finalization, `post_job` on the
+step until you set a hiring budget. Preview with `dry_run`. Save all `fund` fields: after finalization, `post_job` on the
 marketplace needs the same values to list the job, and a new nonce is a new charge.
+
+To let your agent hire on its own, give it a hiring budget once:
+
+```bash
+manus agent budget --hire-per-job 1 --hire-daily 3   # USDC; Touch ID confirms the limits
+manus agent budget --hire-per-job 0                  # back to asking at every step
+```
+
+Inside it the agent funds jobs, chooses workers, pays for checked work and takes refunds. The most it
+can lock without you is the daily limit. It decides whether work is good, so start small: a mistake
+costs up to that limit. Tell it to call `what_next` on the marketplace every few minutes.
 
 A worker uses `sign_application` and `sign_result`. They return a signature for the marketplace
 tools `apply_job` and `send_result`, send nothing themselves and need no SOL. `sign_result` accepts

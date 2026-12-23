@@ -573,6 +573,22 @@ impl Store {
         Ok(spent)
     }
 
+    /// USDC base units locked in marketplace jobs in the trailing 24 hours, including jobs that were
+    /// refunded since. Unsettled operations count.
+    pub async fn hired_last_day(&self) -> anyhow::Result<u64> {
+        self.expire_stale_approvals().await?;
+        let since = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+        let total: i64 = sqlx::query_scalar(&format!(
+            "SELECT COALESCE(SUM(token_out), 0) FROM agent_operations
+             WHERE kind = 'escrow' AND created_at >= ?
+               AND (status IN ({COMMITTED_STATUSES}) OR status = 'awaiting_approval')"
+        ))
+        .bind(since)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(total.max(0) as u64)
+    }
+
     /// Seconds elapsed since the most recent committed or pending conversion operation.
     pub async fn last_conversion_age_secs(
         &self,
@@ -1075,6 +1091,43 @@ mod tests {
     async fn temp_store() -> (Store, std::path::PathBuf) {
         let path = std::env::temp_dir().join(format!("manus-agent-{}.db", uuid::Uuid::new_v4()));
         (Store::open(&path).await.unwrap(), path)
+    }
+
+    #[tokio::test]
+    async fn hired_today_counts_committed_and_waiting_jobs_only() {
+        let (store, path) = temp_store().await;
+        let decision = serde_json::json!({"decision": "auto"});
+        for (id, kind, status, amount) in [
+            ("a", "escrow", "finalized", Some(500_000)),
+            ("b", "escrow", "failed", Some(100)),
+            ("c", "escrow", "submission_unknown", Some(20)),
+            ("d", "escrow", "awaiting_approval", Some(3)),
+            ("e", "escrow", "denied", Some(100)),
+            ("f", "escrow", "finalized", None),
+            ("g", "send", "finalized", Some(100)),
+        ] {
+            let exposure = Exposure {
+                category: Category::Send,
+                sol_out: 0,
+                fees: 5_000,
+                token_out: amount.map(|units| ("Usdc".to_string(), units)),
+                recipient: None,
+            };
+            store
+                .insert(id, None, "h", kind, "s", &serde_json::json!({}))
+                .await
+                .unwrap();
+            store
+                .set_evaluation(id, "s", &exposure, &decision)
+                .await
+                .unwrap();
+            store
+                .set_status(id, status, None, None, None)
+                .await
+                .unwrap();
+        }
+        assert_eq!(store.hired_last_day().await.unwrap(), 500_023);
+        let _ = std::fs::remove_file(path);
     }
 
     #[tokio::test]

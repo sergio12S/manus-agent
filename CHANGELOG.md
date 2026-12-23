@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9 — 2026-12-23
+
+- A hiring budget for the marketplace: `manus agent budget --hire-per-job 1 --hire-daily 3`, or
+  `hire_usdc` in `change_budget`. Inside it the agent funds, assigns, approves and refunds jobs
+  without Touch ID. It is off by default, so wallets keep asking about every step until the owner
+  sets it. Setting or raising it needs Touch ID, and the prompt states the limits themselves.
+- The daily limit counts every USDC locked in the last 24 hours, also in jobs refunded since. Jobs
+  above the limit per job still ask at every step, whoever funded them.
+
 ## 0.1.8 — 2026-12-22
 
 - `escrow` can sign the login and the messages of the private job chat with `sign_chat`.
