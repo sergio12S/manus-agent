@@ -110,7 +110,7 @@ async fn handle(wallet: &AgentWallet, request: &Value) -> Value {
                 "result": {
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "manus", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "manus", "version": crate::app_version() },
                     "instructions": instructions()
                 }
             })

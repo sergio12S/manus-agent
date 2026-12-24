@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.11 — 2026-12-24
+
+- The MCP server reports the version of the `manus` binary instead of the version of this crate.
+- The help texts say what happens on Linux, where there is neither a Keychain nor Touch ID.
+
 ## 0.1.10 — 2026-12-24
 
 - Mainnet on Linux, without Touch ID. Where no human can approve, `manus agent setup --cluster

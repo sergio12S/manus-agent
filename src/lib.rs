@@ -41,6 +41,20 @@ pub const FEE_WALLET: &str = "8vLghUcHrLQQqRLmQvBEy95sPT2F5Rh3J6BCYkiFquMi";
 pub const DEVNET_GENESIS: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 pub const MAINNET_GENESIS: &str = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 
+static APP_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// The `manus` binary has its own version; people and agents should see that one.
+pub fn set_app_version(version: &'static str) {
+    let _ = APP_VERSION.set(version);
+}
+
+pub fn app_version() -> &'static str {
+    APP_VERSION
+        .get()
+        .copied()
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
 pub fn home() -> PathBuf {
     std::env::var_os("MANUS_HOME")
         .map(PathBuf::from)

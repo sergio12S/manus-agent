@@ -11,7 +11,10 @@ use zeroize::Zeroizing;
 
 #[derive(Subcommand)]
 pub enum AgentAction {
-    /// Create (or bring) the agent wallet, keep its password in the Keychain, pick a network
+    /// Create (or bring) the agent wallet and pick a network
+    ///
+    /// On a Mac the password is kept in the Keychain. On Linux setup asks for it on the terminal or
+    /// takes MANUS_PASSWORD, and the agent always needs MANUS_PASSWORD in its environment.
     Setup {
         /// devnet (default) or mainnet-beta
         #[arg(long, default_value = "devnet")]
@@ -52,7 +55,7 @@ pub enum AgentAction {
         #[arg(long, default_value_t = 20)]
         limit: i64,
     },
-    /// Show the budget, or change it; widening asks for Touch ID
+    /// Show the budget, or change it; widening asks for Touch ID on a Mac and is refused on Linux
     Budget {
         /// Max SOL per transfer
         #[arg(long)]
@@ -80,7 +83,7 @@ pub enum AgentAction {
         /// Require output tokens of swaps to be in allowed_tokens (true/false)
         #[arg(long)]
         require_allowed_tokens: Option<bool>,
-        /// Minimum seconds between automatic swaps without Touch ID
+        /// Minimum seconds between automatic swaps without approval
         #[arg(long)]
         swap_cooldown_secs: Option<u64>,
         /// Daily realized-loss circuit breaker in SOL (0 to disable)
@@ -111,13 +114,13 @@ pub enum AgentAction {
         #[command(subcommand)]
         action: TriggerAction,
     },
-    /// Switch between devnet and mainnet-beta; asks for Touch ID
+    /// Switch between devnet and mainnet-beta; asks for Touch ID on a Mac
     Network {
         cluster: String,
         #[arg(long)]
         rpc_url: Option<String>,
     },
-    /// Forget the Keychain password; agents cannot use the wallet until setup runs again
+    /// Forget the password in the macOS Keychain; agents cannot use the wallet until setup runs again
     Lock,
     /// Bill another agent wallet, or pay a bill you were given
     Invoice {
