@@ -22,7 +22,19 @@ pub enum AgentAction {
         /// Import an existing recovery phrase through a hidden prompt
         #[arg(long)]
         import: bool,
-        /// With --import: the address the phrase must derive
+        /// Import a key file: a Solana CLI keypair (JSON) or an Ed25519 PEM such as worker.pem
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["import", "from_file"])]
+        import_key: Option<String>,
+        /// Where nobody can approve (Linux, mainnet): USDC the agent may spend at a time (default 1, at most 5)
+        #[arg(long, requires = "usdc_daily")]
+        usdc_per_op: Option<String>,
+        /// Where nobody can approve: USDC per 24h for transfers, and as much again for jobs (default 3, at most 20)
+        #[arg(long, requires = "usdc_per_op")]
+        usdc_daily: Option<String>,
+        /// Where nobody can approve: refuse every payment, only earn
+        #[arg(long, conflicts_with = "usdc_per_op")]
+        earn_only: bool,
+        /// The address the imported phrase or key must have
         #[arg(long)]
         expected_address: Option<String>,
         /// Adopt an existing encrypted wallet file (e.g. ./my-agent.wallet.enc)
@@ -223,14 +235,29 @@ pub async fn run(name: &str, action: &AgentAction) -> anyhow::Result<()> {
             cluster,
             rpc_url,
             import,
+            import_key,
+            usdc_per_op,
+            usdc_daily,
+            earn_only,
             expected_address,
             from_file,
         } => {
+            use agent_wallet::budget::{Budget, Limits};
+            let unattended = match (usdc_per_op, usdc_daily) {
+                (Some(per_op), Some(daily)) => Some(Budget::unattended(Limits {
+                    per_op: parse_units(per_op, 6)?,
+                    daily: parse_units(daily, 6)?,
+                })?),
+                _ if *earn_only => Some(Budget::earn_only()),
+                _ => None,
+            };
             setup(
                 name,
                 cluster,
                 rpc_url.clone(),
                 *import,
+                import_key.as_deref(),
+                unattended,
                 expected_address.as_deref(),
                 from_file.as_deref(),
             )
@@ -422,10 +449,17 @@ pub async fn run(name: &str, action: &AgentAction) -> anyhow::Result<()> {
                     .clone()
                     .unwrap_or_else(|| NetworkConfig::default_rpc(cluster)),
             };
-            if network.cluster == "mainnet-beta" {
-                require_presence("Manus: move the agent wallet to Solana mainnet (real funds)")?;
-            }
+            let unattended = mainnet_gate(
+                &network,
+                "Manus: move the agent wallet to Solana mainnet (real funds)",
+            )?;
             check_rpc(&network).await?;
+            if unattended {
+                let store =
+                    agent_wallet::store::Store::open(&agent_wallet::store_path(name)).await?;
+                restrict_unattended(&store, name).await?;
+                println!("ℹ️  Nobody can approve here, so the budget is small: see `manus agent budget`.");
+            }
             network.save(name)?;
             println!(
                 "✅ Agent wallet now uses {} ({})",
@@ -434,6 +468,9 @@ pub async fn run(name: &str, action: &AgentAction) -> anyhow::Result<()> {
             Ok(())
         }
         AgentAction::Lock => {
+            if !keychain::available() {
+                anyhow::bail!("there is no keychain here. To lock the wallet, remove MANUS_PASSWORD from the agent's environment.");
+            }
             keychain::remove(name)?;
             println!("🔒 Password removed from the Keychain. Agents can no longer use '{name}'.");
             Ok(())
@@ -622,38 +659,79 @@ async fn invoice_command(name: &str, action: &InvoiceAction) -> anyhow::Result<(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn setup(
     name: &str,
     cluster: &str,
     rpc_url: Option<String>,
     import: bool,
+    import_key: Option<&str>,
+    chosen: Option<agent_wallet::budget::Budget>,
     expected_address: Option<&str>,
     from_file: Option<&str>,
 ) -> anyhow::Result<()> {
     crypto::validate_wallet_name(name)?;
     let cluster = validate_cluster(cluster)?;
-    agent_wallet::ensure_home()?;
     let network = NetworkConfig {
         rpc_url: rpc_url.unwrap_or_else(|| NetworkConfig::default_rpc(&cluster)),
         cluster,
     };
-    if network.cluster == "mainnet-beta" {
-        require_presence("Manus: set up an agent wallet on Solana mainnet (real funds)")?;
+    let unattended = mainnet_gate(
+        &network,
+        "Manus: set up an agent wallet on Solana mainnet (real funds)",
+    )?;
+    if chosen.is_some() && !unattended {
+        anyhow::bail!("--usdc-per-op, --usdc-daily and --earn-only are for mainnet where nobody can approve; here use `manus agent budget`");
+    }
+    let wallet_file = agent_wallet::wallet_path(name);
+    // Read everything that can be wrong before anything is written.
+    let key = match import_key {
+        Some(path) if !wallet_file.exists() => {
+            let text = Zeroizing::new(
+                std::fs::read_to_string(path)
+                    .map_err(|e| anyhow::anyhow!("cannot read {path}: {e}"))?,
+            );
+            let stored = crate::secret::StoredWalletSecret::from_key_file(&text)?;
+            let address = stored.derive_keypair()?.pubkey().to_string();
+            if let Some(expected) = expected_address {
+                anyhow::ensure!(
+                    address == expected,
+                    "the key in {path} belongs to {address}, not to {expected}. Nothing was stored."
+                );
+            }
+            Some((stored, address, crypto::new_password()?))
+        }
+        Some(_) => anyhow::bail!(
+            "a wallet named '{name}' exists already. Import the key under another name: manus --name NEW agent setup --import-key FILE"
+        ),
+        None => None,
+    };
+    if key.is_none() && !wallet_file.exists() && !crypto::has_terminal() {
+        anyhow::bail!("a new wallet shows its recovery words once, so it needs a terminal. Without one, bring a key: manus agent setup --import-key FILE");
     }
     check_rpc(&network).await?;
+    agent_wallet::ensure_home()?;
 
-    let wallet_file = agent_wallet::wallet_path(name);
     let password: Zeroizing<String>;
     if wallet_file.exists() {
         println!(
             "🔑 Found existing agent wallet at {}",
             wallet_file.display()
         );
-        password = prompt("Wallet password: ")?;
+        password = saved_password("Wallet password: ")?;
+    } else if let Some((stored, address, new)) = key {
+        password = new;
+        let encoded = Zeroizing::new(stored.encode()?);
+        let encrypted = crypto::encrypt_mnemonic(&encoded, &password)?;
+        crypto::write_new_wallet_file(&wallet_file.display().to_string(), &encrypted)?;
+        println!("✅ Imported {address}");
+        println!(
+            "   This key has no recovery words. Keep the key file as your only backup, offline."
+        );
     } else if let Some(source) = from_file {
         let data =
             std::fs::read(source).map_err(|e| anyhow::anyhow!("cannot read {source}: {e}"))?;
-        password = prompt(&format!("Password for {source}: "))?;
+        password = saved_password(&format!("Password for {source}: "))?;
         drop(Zeroizing::new(crypto::decrypt_mnemonic(&data, &password)?));
         crypto::write_new_wallet_file(&wallet_file.display().to_string(), &data)?;
     } else if import {
@@ -662,7 +740,10 @@ async fn setup(
                 "--import needs --expected-address so a mistyped phrase cannot slip through"
             )
         })?;
-        let phrase = prompt("Recovery phrase (hidden): ")?;
+        let phrase = crypto::prompt_hidden(
+            "Recovery phrase (hidden): ",
+            "run this in a terminal, or import a key file with --import-key",
+        )?;
         let (stored, keypair) =
             crate::secret::StoredWalletSecret::find_for_expected_address(&phrase, expected)?;
         drop(phrase);
@@ -697,24 +778,63 @@ async fn setup(
         println!("ℹ️  No OS keychain here: provide MANUS_PASSWORD to agents through your secret manager.");
     }
     drop(password);
-    network.save(name)?;
 
     let store = agent_wallet::store::Store::open(&agent_wallet::store_path(name)).await?;
-    if store.budget().await?.is_none() {
+    // The budget is there before the network, so a mainnet wallet never has a larger one.
+    if let Some(budget) = &chosen {
+        store.save_budget(budget).await?;
+    } else if unattended {
+        restrict_unattended(&store, name).await?;
+    } else if store.budget().await?.is_none() {
         store
             .save_budget(&agent_wallet::budget::Budget::default_for_cluster(
                 &network.cluster,
             ))
             .await?;
     }
+    network.save(name)?;
 
     println!("\n✅ Agent wallet ready");
     println!("   Address:  {}", keypair.pubkey());
     println!("   Network:  {}", network.cluster);
-    println!("   Budget:   0.5 SOL per transfer, 2 SOL per day; 25 USDC per transfer, 100 per day");
-    println!("             anything above asks you for Touch ID");
-    println!("\nNext:");
-    println!("   Fund it with a small amount, then connect your agent:");
+    let spends = store.budget().await?.and_then(|budget| {
+        let usdc = budget.send_tokens.get(crate::mints::USDC_MINT).copied();
+        usdc.or(budget.hire_usdc)
+    });
+    if let Some(limits) = spends.filter(|_| unattended) {
+        let show = |units| agent_wallet::budget::format_units(units, 6);
+        println!(
+            "   Budget:   {} USDC at a time, {} a day for transfers and as much again for jobs",
+            show(limits.per_op),
+            show(limits.daily)
+        );
+        println!("             Everything else is refused, and the agent's tools cannot raise it.");
+        println!("             To change it, run setup again with --usdc-per-op and --usdc-daily, or --earn-only.");
+        println!("             Whoever has this server and the password has the money: keep little here.");
+        println!("\nNext:");
+        println!("   Send it a little USDC, and SOL for network costs. Then connect the agent:");
+    } else if unattended {
+        println!("   Budget:   nothing. This wallet earns, it does not spend");
+        println!(
+            "             It signs marketplace applications, results and chat, and receives USDC."
+        );
+        println!("             To let it spend a little, run setup again with --usdc-per-op 1 --usdc-daily 3.");
+        println!("\nNext:");
+        println!(
+            "   Give MANUS_PASSWORD to the agent through your secret manager, then connect it:"
+        );
+    } else {
+        println!(
+            "   Budget:   0.5 SOL per transfer, 2 SOL per day; 25 USDC per transfer, 100 per day"
+        );
+        if agent_wallet::approval::human_can_approve() {
+            println!("             anything above asks you for Touch ID");
+        } else {
+            println!("             anything above is refused, because nobody can approve here");
+        }
+        println!("\nNext:");
+        println!("   Fund it with a small amount, then connect your agent:");
+    }
     println!("   manus agent connect claude     # or codex, gemini");
     Ok(())
 }
@@ -736,6 +856,36 @@ async fn check_rpc(network: &NetworkConfig) -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("RPC check failed for {}: {e}", network.rpc_url))
 }
 
+/// Mainnet needs a human. Where none can be asked, returns true, and the caller has to keep the
+/// budget small.
+fn mainnet_gate(network: &NetworkConfig, reason: &str) -> anyhow::Result<bool> {
+    if network.cluster != "mainnet-beta" {
+        return Ok(false);
+    }
+    if !agent_wallet::approval::human_can_approve() {
+        return Ok(true);
+    }
+    require_presence(reason).map(|()| false)
+}
+
+/// A budget that a human approved on a Mac stays when its files move to a server.
+/// Anything else, such as the generous budget of a devnet wallet, does not reach mainnet.
+async fn restrict_unattended(store: &agent_wallet::store::Store, name: &str) -> anyhow::Result<()> {
+    // Read the file itself: a variable in the environment must not decide this.
+    let on_mainnet = std::fs::read_to_string(agent_wallet::config_path(name))
+        .unwrap_or_default()
+        .lines()
+        .any(|line| line.trim() == "MANUS_CLUSTER=mainnet-beta");
+    if !on_mainnet || store.budget().await?.is_none() {
+        store
+            .save_budget(&agent_wallet::budget::Budget::unattended(
+                agent_wallet::budget::UNATTENDED_DEFAULT,
+            )?)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Security-relevant terminal actions need the same presence proof as spending.
 fn require_presence(reason: &str) -> anyhow::Result<()> {
     match agent_wallet::approval::default_approver().request(reason) {
@@ -744,8 +894,12 @@ fn require_presence(reason: &str) -> anyhow::Result<()> {
     }
 }
 
-fn prompt(label: &str) -> anyhow::Result<Zeroizing<String>> {
-    Ok(Zeroizing::new(rpassword::prompt_password(label)?))
+/// The password of a wallet that exists: `MANUS_PASSWORD` if it is set, or asked on the terminal.
+fn saved_password(label: &str) -> anyhow::Result<Zeroizing<String>> {
+    if let Ok(password) = std::env::var("MANUS_PASSWORD") {
+        return Ok(Zeroizing::new(password));
+    }
+    crypto::prompt_hidden(label, "set MANUS_PASSWORD through your secret manager")
 }
 
 fn print(value: serde_json::Value) -> anyhow::Result<()> {

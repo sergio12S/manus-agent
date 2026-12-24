@@ -72,6 +72,37 @@ pub fn weak_secret_reason(secret: &str) -> Option<&'static str> {
     None
 }
 
+/// False for most agents, services and CI jobs. A hidden prompt cannot work there.
+pub fn has_terminal() -> bool {
+    std::fs::File::open("/dev/tty").is_ok()
+}
+
+/// Read a secret from the terminal without showing it.
+pub fn prompt_hidden(label: &str, instead: &str) -> anyhow::Result<Zeroizing<String>> {
+    anyhow::ensure!(
+        has_terminal(),
+        "there is no terminal to ask for this: {instead}"
+    );
+    Ok(Zeroizing::new(rpassword::prompt_password(label)?))
+}
+
+/// A new wallet password: `MANUS_PASSWORD` if it is set, or asked twice on the terminal.
+pub fn new_password() -> anyhow::Result<Zeroizing<String>> {
+    if let Ok(password) = std::env::var("MANUS_PASSWORD") {
+        let password = Zeroizing::new(password);
+        if let Some(reason) = weak_secret_reason(&password) {
+            anyhow::bail!("MANUS_PASSWORD is not strong enough ({reason}). Use at least 12 characters and avoid common password patterns.");
+        }
+        println!("Using the password from MANUS_PASSWORD.");
+        return Ok(password);
+    }
+    anyhow::ensure!(
+        has_terminal(),
+        "there is no terminal to ask for a password: set MANUS_PASSWORD through your secret manager"
+    );
+    prompt_new_password()
+}
+
 /// Ask twice for a new wallet password on the terminal.
 pub fn prompt_new_password() -> anyhow::Result<Zeroizing<String>> {
     let password = Zeroizing::new(rpassword::prompt_password("Create encryption password: ")?);

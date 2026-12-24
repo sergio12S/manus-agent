@@ -2300,7 +2300,11 @@ impl AgentWallet {
             "approval_method": self.approver.describe(),
             "rules": [
                 "Operations inside the budget execute immediately.",
-                "Anything above it asks the human through the approval method; the agent cannot approve on its own.",
+                if crate::approval::human_can_approve() {
+                    "Anything above it asks the human through the approval method; the agent cannot approve on its own."
+                } else {
+                    "Nobody can approve here: anything above the budget is refused, and the budget cannot be raised here."
+                },
                 "Every operation is simulated first and judged by its real balance changes.",
                 "Use request_id to make retries safe; the same id never pays twice.",
                 "Transfers are free. Swaps, stake and unstake carry a 0.1% Manus fee, shown in the summary.",

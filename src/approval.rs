@@ -20,6 +20,11 @@ pub trait Approver: Send + Sync {
     fn describe(&self) -> &'static str;
 }
 
+/// Whether this platform can ask a human at all. An agent cannot change this with a setting.
+pub const fn human_can_approve() -> bool {
+    cfg!(target_os = "macos")
+}
+
 pub fn default_approver() -> Arc<dyn Approver> {
     match std::env::var("MANUS_APPROVAL").as_deref() {
         Ok("none") => Arc::new(NoApprover),
@@ -33,7 +38,12 @@ pub struct NoApprover;
 impl Approver for NoApprover {
     fn request(&self, _reason: &str) -> ApprovalOutcome {
         ApprovalOutcome::Denied {
-            reason: "approvals are disabled (MANUS_APPROVAL=none)".into(),
+            reason: if cfg!(target_os = "macos") {
+                "approvals are disabled (MANUS_APPROVAL=none)"
+            } else {
+                "nobody can approve here: approvals need a Mac with Touch ID, so everything above the budget is refused"
+            }
+            .into(),
         }
     }
 

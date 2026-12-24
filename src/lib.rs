@@ -198,9 +198,11 @@ pub fn unlock(name: &str, password: &str) -> anyhow::Result<Keypair> {
 pub async fn open(name: &str) -> anyhow::Result<engine::AgentWallet> {
     let network = NetworkConfig::load(name)?;
     let password = keychain::load(name)?.ok_or_else(|| {
-        anyhow::anyhow!(
+        anyhow::anyhow!(if keychain::available() {
             "Wallet password is not in the Keychain. Run `manus agent setup` in a terminal once."
-        )
+        } else {
+            "No wallet password: set MANUS_PASSWORD for this process through your secret manager."
+        })
     })?;
     let signer = unlock(name, &password)?;
     drop(password);

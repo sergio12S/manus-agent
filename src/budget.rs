@@ -105,6 +105,50 @@ impl Budget {
         }
     }
 
+    /// Nothing may leave the wallet. It can sign marketplace applications, results and chat, and
+    /// receive money. For a mainnet wallet on a server whose owner chose `--earn-only`.
+    pub fn earn_only() -> Self {
+        let nothing = Limits {
+            per_op: 0,
+            daily: 0,
+        };
+        Self {
+            send_sol: nothing,
+            convert_sol: nothing,
+            send_tokens: BTreeMap::new(),
+            trusted_recipients: Vec::new(),
+            require_trusted_recipients: true,
+            max_slippage_bps: 0,
+            allowed_tokens: Vec::new(),
+            require_allowed_tokens: true,
+            swap_cooldown_secs: 0,
+            max_daily_loss_sol: 0,
+            hire_usdc: None,
+        }
+    }
+
+    /// `earn_only` plus USDC that the owner allows at setup: up to `usdc` for transfers and, counted
+    /// separately, up to `usdc` for marketplace jobs. Capped, because no human watches there.
+    pub fn unattended(usdc: Limits) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            usdc.per_op <= UNATTENDED_USDC.per_op && usdc.daily <= UNATTENDED_USDC.daily,
+            "where nobody can approve, the most is {} USDC at a time and {} a day",
+            format_units(UNATTENDED_USDC.per_op, 6),
+            format_units(UNATTENDED_USDC.daily, 6)
+        );
+        anyhow::ensure!(
+            usdc.per_op <= usdc.daily,
+            "the daily limit is below the limit per payment"
+        );
+        let mut budget = Self::earn_only();
+        budget.require_trusted_recipients = false;
+        budget
+            .send_tokens
+            .insert(crate::mints::USDC_MINT.to_string(), usdc);
+        budget.hire_usdc = Some(usdc);
+        Ok(budget)
+    }
+
     /// True when `proposed` lets the agent hire for more than this budget does.
     pub fn widens_hiring(&self, proposed: &Budget) -> bool {
         match (&self.hire_usdc, &proposed.hire_usdc) {
@@ -175,6 +219,18 @@ impl Budget {
                 .all(|token| self.allowed_tokens.contains(token))
     }
 }
+
+/// What a mainnet wallet may spend where no human can approve, unless the owner says otherwise.
+pub const UNATTENDED_DEFAULT: Limits = Limits {
+    per_op: 1_000_000,
+    daily: 3 * 1_000_000,
+};
+
+/// The most a mainnet wallet may spend on its own where no human can approve.
+pub const UNATTENDED_USDC: Limits = Limits {
+    per_op: 5 * 1_000_000,
+    daily: 20 * 1_000_000,
+};
 
 pub const DEVNET_USDC_MINT: &str = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 
@@ -407,6 +463,82 @@ mod tests {
                 assert!(reasons[0].contains("not trusted"))
             }
             other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_earning_wallet_sends_nothing_and_cannot_widen_itself() {
+        let budget = Budget::earn_only();
+        let spent = SpentToday::default();
+        for exposure in [
+            send(1),
+            Exposure {
+                category: Category::Convert,
+                ..send(1)
+            },
+            Exposure {
+                token_out: Some((crate::mints::USDC_MINT.into(), 1)),
+                ..send(0)
+            },
+            Exposure {
+                recipient: Some("somebody".into()),
+                ..send(0)
+            },
+        ] {
+            assert!(
+                matches!(
+                    decide(&budget, &spent, &exposure),
+                    Decision::NeedsApproval { .. }
+                ),
+                "{exposure:?}"
+            );
+        }
+        assert!(!budget.hire_reasons(1, true, 0).is_empty());
+        assert!(!budget.permits_without_approval(&Budget::default_for_cluster("mainnet-beta")));
+        let mut one = budget.clone();
+        one.send_sol.per_op = 1;
+        assert!(!budget.permits_without_approval(&one));
+    }
+
+    #[test]
+    fn unattended_spending_stays_in_usdc_inside_a_cap() {
+        let usdc = |per_op: u64, daily: u64| Limits {
+            per_op: per_op * 1_000_000,
+            daily: daily * 1_000_000,
+        };
+        let pay = |amount: u64| Exposure {
+            token_out: Some((crate::mints::USDC_MINT.into(), amount * 1_000_000)),
+            recipient: Some("somebody".into()),
+            ..send(0)
+        };
+        let budget = Budget::unattended(UNATTENDED_DEFAULT).unwrap();
+        let mut spent = SpentToday::default();
+        assert_eq!(decide(&budget, &spent, &pay(1)), Decision::Auto);
+        assert!(budget.hire_reasons(1_000_000, true, 2_000_000).is_empty());
+        for refused in [
+            pay(2),
+            send(1),
+            Exposure {
+                category: Category::Convert,
+                ..send(1)
+            },
+        ] {
+            assert!(matches!(
+                decide(&budget, &spent, &refused),
+                Decision::NeedsApproval { .. }
+            ));
+        }
+        spent
+            .send_tokens
+            .insert(crate::mints::USDC_MINT.into(), 3_000_000);
+        assert!(matches!(
+            decide(&budget, &spent, &pay(1)),
+            Decision::NeedsApproval { .. }
+        ));
+        assert!(!budget.hire_reasons(1_000_000, true, 3_000_000).is_empty());
+        assert!(!budget.permits_without_approval(&Budget::unattended(usdc(2, 3)).unwrap()));
+        for wrong in [usdc(6, 20), usdc(5, 21), usdc(3, 1)] {
+            assert!(Budget::unattended(wrong).is_err());
         }
     }
 

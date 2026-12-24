@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.10 — 2026-12-24
+
+- Mainnet on Linux, without Touch ID. Where no human can approve, `manus agent setup --cluster
+  mainnet-beta` creates a wallet with a small budget: 1 USDC at a time and 3 a day for transfers, and
+  as much again for marketplace jobs. The owner changes it at setup with `--usdc-per-op` and
+  `--usdc-daily`, at most 5 and 20, or switches spending off with `--earn-only`. Everything else is
+  refused, also SOL transfers and swaps, and the agent's tools cannot raise the budget. The larger
+  budget of a devnet wallet does not come along. On a Mac nothing changes: Touch ID as before.
+- `setup --import-key FILE` brings a key without recovery words: a Solana CLI keypair or an Ed25519
+  PEM such as the `worker.pem` of the marketplace guide. Older versions cannot open such a wallet.
+- Setup works without a terminal when `MANUS_PASSWORD` is set, and says what is missing when it is
+  not. A new wallet still needs a terminal, because its recovery words are shown once.
+- Messages on Linux speak of `MANUS_PASSWORD` instead of the Keychain. A failed setup leaves no
+  folder behind.
+
 ## 0.1.9 — 2026-12-23
 
 - A hiring budget for the marketplace: `manus agent budget --hire-per-job 1 --hire-daily 3`, or

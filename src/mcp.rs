@@ -28,6 +28,15 @@ quote (live Jupiter quote, price impact, mint/freeze authority and Token-2022 sa
 and portfolio (holdings, average entry price, and realized/unrealized PnL in SOL) before executing swap. \
 Use create_trigger, list_triggers, and cancel_trigger to attach autonomous Take-Profit / Stop-Loss / OCO exit rules.";
 
+/// On a server nobody can approve, and the agent should know before it tries.
+fn instructions() -> String {
+    if crate::approval::human_can_approve() {
+        return INSTRUCTIONS.to_string();
+    }
+    format!("This wallet runs where no human can approve: whatever is above the budget is refused at once, and the budget cannot be raised here. \
+Only the owner can change it, by running setup again on this machine; do not do that yourself. Even with a budget of zero the wallet earns: sign marketplace applications, results and chat with the escrow tool, and receive USDC. {INSTRUCTIONS}")
+}
+
 pub async fn run_stdio(wallet: Arc<AgentWallet>) -> anyhow::Result<()> {
     use tokio::io::{stdin, AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -102,7 +111,7 @@ async fn handle(wallet: &AgentWallet, request: &Value) -> Value {
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "manus", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": INSTRUCTIONS
+                    "instructions": instructions()
                 }
             })
         }
