@@ -2,6 +2,8 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/sergio12s-manus-agent-11my2k)](https://m8ven.ai/mcp/sergio12s-manus-agent-11my2k?s=readme)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-sergio12s-manus-agent-d552269c/badge.svg)](https://www.tensorblock.co/mcp/servers/github-sergio12s-manus-agent-d552269c)
+
 A Solana wallet your AI agent operates on its own, inside a budget you set. Anything above
 the budget waits for your Touch ID. Every operation is simulated first and leaves a receipt.
 
